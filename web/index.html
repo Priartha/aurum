@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="AURUM — live Bitcoin and gold market intelligence, hit-and-run scanner, AI sentiment and self-learning paper execution.">
+  <title>AURUM · BTC &amp; GOLD Market Intelligence</title>
+  <link rel="stylesheet" href="/styles.css?v=1.2.9">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230b0f14'/><path d='M32 10 52 50H12L32 10Z' fill='none' stroke='%23e8b44a' stroke-width='3'/><path d='M23 42 32 23l9 19' fill='none' stroke='%23e8b44a' stroke-width='3'/></svg>">
+</head>
+<body>
+<div class="app-shell">
+  <aside class="rail">
+    <a class="brand-mark" href="#top" aria-label="AURUM home">A</a>
+    <nav class="rail-nav" aria-label="Sections">
+      <button class="rail-btn active" data-target="terminal" title="Terminal" aria-label="Terminal">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9l3 3-3 3M13 15h4"/></svg>
+      </button>
+      <button class="rail-btn" data-target="scanner" title="Scanner" aria-label="Scanner">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21M8 11h6M11 8v6"/></svg>
+      </button>
+      <button class="rail-btn" data-target="positions" title="Positions" aria-label="Positions">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16v12H4zM4 7l3-3h10l3 3M8 12h8"/></svg>
+      </button>
+      <button class="rail-btn" data-target="learning" title="Learning" aria-label="Learning">
+        <svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5V5.5Z"/><path d="M8 7h8M8 11h6"/></svg>
+      </button>
+    </nav>
+    <div class="rail-foot">
+      <button class="rail-btn" id="settingsBtn" title="Settings" aria-label="Settings">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.83 2.83-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21h-4v-.09A1.7 1.7 0 0 0 8.6 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3v-4h.09A1.7 1.7 0 0 0 4.6 8.6a1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3h4v.09A1.7 1.7 0 0 0 15.4 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9c.17.37.38.7.6 1 .3.3.7.4 1.1.4h.09v4h-.09a1.7 1.7 0 0 0-1.7.6Z"/></svg>
+      </button>
+      <span class="rail-dot" id="railStatus" title="Connection"></span>
+    </div>
+  </aside>
+
+  <div class="app-main" id="top">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-word">AURUM<span class="brand-cursor"></span></div>
+        <div class="brand-sub">BTC · GOLD INTELLIGENCE</div>
+      </div>
+      <div class="top-right">
+        <div class="top-chip" id="aiChip"><span class="dot"></span><span id="aiChipText">AI brain</span></div>
+        <div class="top-chip" id="feedChip"><span class="dot warn"></span><span id="feedText">Connecting</span></div>
+        <button type="button" class="top-chip delta-chip" id="deltaChip" title="Open Delta account and setup">
+          <span class="dot warn"></span><span id="deltaChipText">DELTA · CHECK</span>
+        </button>
+        <div class="equity-chip delta-equity-chip">
+          <span class="label">DELTA USD AVAILABLE</span>
+          <strong id="deltaAvailableBalance">—</strong>
+        </div>
+        <div class="equity-chip">
+          <span class="label">PAPER EQUITY</span>
+          <strong id="topEquity">$10,000.00</strong>
+          <span id="topEquityDelta" class="delta flat">0.00%</span>
+        </div>
+        <button class="icon-btn" id="settingsBtn2" title="Settings" aria-label="Settings">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.83 2.83-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21h-4v-.09A1.7 1.7 0 0 0 8.6 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3v-4h.09A1.7 1.7 0 0 0 4.6 8.6a1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3h4v.09A1.7 1.7 0 0 0 15.4 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9c.17.37.38.7.6 1 .3.3.7.4 1.1.4h.09v4h-.09a1.7 1.7 0 0 0-1.7.6Z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="ticker-tape" id="tickerTape">
+      <span class="tape-item"><span class="tape-glyph">₿</span> BTC <strong id="tapeBtc">—</strong> <em id="tapeBtcChg">—</em></span>
+      <span class="tape-sep"></span>
+      <span class="tape-item"><span class="tape-glyph gold">Au</span> GOLD <strong id="tapeGold">—</strong> <em id="tapeGoldChg">—</em></span>
+      <span class="tape-sep"></span>
+      <span class="tape-item"><span class="tape-label">BIAS</span> <strong id="tapeBias">—</strong></span>
+      <span class="tape-sep"></span>
+      <span class="tape-item"><span class="tape-label">BTC FUNDING</span> <strong id="tapeFunding">—</strong></span>
+      <span class="tape-sep"></span>
+      <span class="tape-item"><span class="tape-label">PERP BASIS</span> <strong id="tapeBasis">—</strong></span>
+      <span class="tape-spacer"></span>
+      <span class="tape-item muted" id="tapeTime">—</span>
+    </div>
+
+    <div class="context-strip" id="contextStrip">
+      <span class="ctx-item"><span class="ctx-label">SESSION</span><strong id="ctxSession">—</strong></span>
+      <span class="ctx-item"><span class="ctx-label">LIQUIDITY</span><strong id="ctxLiquidity">—</strong></span>
+      <span class="ctx-item"><span class="ctx-label" title="Regular COMEX gold hours. Holiday schedules can differ.">COMEX GOLD</span><strong id="ctxComex">—</strong></span>
+      <span class="ctx-item"><span class="ctx-label">GOLD MACRO</span><strong id="ctxMacro">—</strong></span>
+      <span class="ctx-item"><span class="ctx-label">US 10Y REAL</span><strong id="ctxRealYield">—</strong></span>
+      <span class="ctx-item"><span class="ctx-label">BROAD USD</span><strong id="ctxDollar">—</strong></span>
+      <span class="ctx-item"><span class="ctx-label">PAXG VS SPOT</span><strong id="ctxPremium">—</strong></span>
+      <span class="ctx-item"><span class="ctx-label">BTC↔GOLD ρ 1H</span><strong id="ctxCorr">—</strong></span>
+      <span class="ctx-item"><span class="ctx-label">DATA</span><strong id="ctxData">—</strong></span>
+      <span class="ctx-item"><span class="ctx-label">PORTFOLIO HEAT</span><strong id="ctxHeat">—</strong></span>
+    </div>
+
+    <main class="content">
+      <section class="market-row" id="terminal">
+        <article class="market-card" id="card-BTC" data-symbol="BTC" tabindex="0" role="button" aria-label="Select Bitcoin">
+          <div class="mc-glow"></div>
+          <div class="mc-top">
+            <div class="mc-id"><span class="mc-glyph">₿</span><div><strong>Bitcoin</strong><span>BTC / USDT</span></div></div>
+            <div class="mc-source"><span class="dot"></span>LIVE</div>
+          </div>
+          <div class="mc-price-row">
+            <div class="mc-price-block">
+              <div class="mc-price" id="price-BTC">—</div>
+              <div class="mc-change delta flat" id="change-BTC">—</div>
+            </div>
+            <canvas class="spark" id="spark-BTC" height="54" aria-hidden="true"></canvas>
+          </div>
+          <div class="mc-sent">
+            <div class="mc-sent-head"><span>Composite sentiment</span><strong id="sentLabel-BTC">—</strong></div>
+            <div class="sent-track"><span class="sent-mid"></span><div class="sent-fill" id="sentFill-BTC"></div></div>
+            <div class="mc-sent-score"><span id="sentScore-BTC">—</span><span id="sentConf-BTC">—</span></div>
+          </div>
+          <div class="mc-stats">
+            <div><span>Funding</span><strong id="funding-BTC">—</strong></div>
+            <div><span>Open interest</span><strong id="oi-BTC">—</strong></div>
+            <div><span>Basis</span><strong id="basis-BTC">—</strong></div>
+            <div><span>RSI 15m</span><strong id="rsi-BTC">—</strong></div>
+          </div>
+        </article>
+
+        <article class="market-card" id="card-GOLD" data-symbol="GOLD" tabindex="0" role="button" aria-label="Select Gold">
+          <div class="mc-glow"></div>
+          <div class="mc-top">
+            <div class="mc-id"><span class="mc-glyph gold">Au</span><div><strong>Gold</strong><span>PAXG / USDT</span></div></div>
+            <div class="mc-source"><span class="dot"></span>LIVE</div>
+          </div>
+          <div class="mc-price-row">
+            <div class="mc-price-block">
+              <div class="mc-price" id="price-GOLD">—</div>
+              <div class="mc-change delta flat" id="change-GOLD">—</div>
+            </div>
+            <canvas class="spark" id="spark-GOLD" height="54" aria-hidden="true"></canvas>
+          </div>
+          <div class="mc-sent">
+            <div class="mc-sent-head"><span>Composite sentiment</span><strong id="sentLabel-GOLD">—</strong></div>
+            <div class="sent-track"><span class="sent-mid"></span><div class="sent-fill" id="sentFill-GOLD"></div></div>
+            <div class="mc-sent-score"><span id="sentScore-GOLD">—</span><span id="sentConf-GOLD">—</span></div>
+          </div>
+          <div class="mc-stats">
+            <div><span>Funding</span><strong id="funding-GOLD">—</strong></div>
+            <div><span>Open interest</span><strong id="oi-GOLD">—</strong></div>
+            <div><span>Basis</span><strong id="basis-GOLD">—</strong></div>
+            <div><span>RSI 15m</span><strong id="rsi-GOLD">—</strong></div>
+          </div>
+        </article>
+      </section>
+
+      <section class="workspace">
+        <div class="panel chart-panel">
+          <div class="panel-head chart-head">
+            <div class="symbol-switch" id="symbolSwitch">
+              <button data-symbol="BTC" class="active"><span>₿</span> Bitcoin</button>
+              <button data-symbol="GOLD"><span class="gold">Au</span> Gold</button>
+            </div>
+            <div class="chart-head-right">
+              <div class="tf-switch" id="tfSwitch">
+                <button data-tf="5m">5m</button><button data-tf="15m" class="active">15m</button><button data-tf="1h">1h</button><button data-tf="4h">4h</button>
+              </div>
+              <div class="chart-meta"><strong id="chartPrice">—</strong><span id="chartChange" class="delta flat">—</span></div>
+            </div>
+          </div>
+          <div class="ohlc-row" id="ohlcRow"><span>O <b>—</b></span><span>H <b>—</b></span><span>L <b>—</b></span><span>C <b>—</b></span><span class="chart-source" id="chartSource"></span></div>
+          <div id="priceChart" class="price-chart"><div class="chart-loading">Loading market structure…</div></div>
+          <div class="chart-subhead"><span>RSI · 14</span><span id="rsiValue">—</span></div>
+          <div id="rsiChart" class="rsi-chart"></div>
+          <div class="chart-legend">
+            <span><i class="lg-ema20"></i>EMA 20</span>
+            <span><i class="lg-ema50"></i>EMA 50</span>
+            <span><i class="lg-ema200"></i>EMA 200</span>
+            <span><i class="lg-vwap"></i>VWAP</span>
+            <span><i class="lg-bb"></i>Bollinger</span>
+            <span class="legend-plan" id="legendPlan"></span>
+          </div>
+        </div>
+
+        <aside class="side-stack">
+          <div class="panel brief-panel">
+            <div class="panel-head">
+              <div><div class="eyebrow">AI MARKET READ</div><h2>Live sentiment</h2></div>
+              <button id="refreshBrief" class="ghost-btn">Refresh</button>
+            </div>
+            <div class="brief-hero">
+              <div class="gauge-wrap">
+                <svg viewBox="0 0 140 82" class="gauge" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="gaugeGrad" x1="0" y1="0" x2="1" y2="0">
+                      <stop offset="0%" stop-color="#ff6b6b"/><stop offset="50%" stop-color="#e8b44a"/><stop offset="100%" stop-color="#2ed3a0"/>
+                    </linearGradient>
+                  </defs>
+                  <path class="gauge-track" d="M12 72 A58 58 0 0 1 128 72"/>
+                  <path class="gauge-fill" id="gaugeFill" d="M12 72 A58 58 0 0 1 128 72"/>
+                  <line id="gaugeNeedle" x1="70" y1="72" x2="70" y2="24" class="gauge-needle"/>
+                  <circle cx="70" cy="72" r="4" class="gauge-hub"/>
+                </svg>
+                <div class="gauge-score"><strong id="briefScore">—</strong><span id="briefLabel">—</span></div>
+              </div>
+              <div class="brief-headline">
+                <h3 id="briefHeadline">Building the first read…</h3>
+                <div class="brief-meta"><span class="src-pill" id="briefSource">local engine</span><span id="briefTime">—</span></div>
+              </div>
+            </div>
+            <p class="brief-summary" id="briefSummary">Waiting for live Binance and Delta data.</p>
+            <div class="chip-list" id="briefDrivers"></div>
+            <div class="risk-list" id="briefRisks"></div>
+            <div class="brief-action" id="briefAction"></div>
+            <div class="brief-bias" id="briefBias"></div>
+          </div>
+
+          <div class="panel risk-panel">
+            <div class="panel-head"><div><div class="eyebrow">RISK DESK</div><h2>Session control</h2></div><span class="badge paper" id="executionBadge">PAPER</span></div>
+            <div class="risk-grid">
+              <div><span>Open P&amp;L</span><strong id="riskOpenPnl">$0.00</strong></div>
+              <div><span>Exposure</span><strong id="riskExposure">0%</strong></div>
+              <div><span>Day P&amp;L</span><strong id="riskDayPnl">$0.00</strong></div>
+              <div><span>Paper risk / trade</span><strong id="riskPerTrade">0.75%</strong></div>
+            </div>
+            <div class="guard">
+              <div class="guard-head"><span>Daily loss guard</span><span id="guardText">Armed</span></div>
+              <div class="guard-bar"><div id="guardFill"></div></div>
+              <div class="guard-meta"><span id="guardMeta">—</span><span id="guardLimit">—</span></div>
+            </div>
+            <label class="toggle-row">
+              <div><strong>Autopilot</strong><span>Auto-executes paper setups; live execution still requires confirmation</span></div>
+              <input type="checkbox" id="autoToggle"><span class="toggle"></span>
+            </label>
+            <div class="risk-note" id="deltaLiveStatus" role="status">Delta live execution is not configured.</div>
+            <div class="delta-account-panel">
+              <div class="delta-account-head">
+                <span>DELTA ACCOUNT BALANCE</span>
+                <button type="button" class="ghost-btn" id="refreshDeltaAccount">Refresh</button>
+              </div>
+              <div class="delta-account-body" id="deltaAccountBody" role="status">Connect and verify Delta to load wallet balances.</div>
+            </div>
+            <div class="risk-note" id="riskNote">Hard caps: max 3 positions · 5× notional · 5 bps fees · 2 bps slippage.</div>
+            <div class="risk-extra">
+              <div><span>Risk deployed</span><strong id="riskDeployed">—</strong></div>
+              <div><span>Portfolio heat</span><strong id="riskHeat">—</strong></div>
+              <div><span>Open notional</span><strong id="riskNotional">—</strong></div>
+              <div><span>Max notional</span><strong id="riskMaxNotional">—</strong></div>
+              <div><span>Re-entry cooldown</span><strong id="riskCooldown">—</strong></div>
+              <div><span>Session</span><strong id="riskSession">—</strong></div>
+            </div>
+          </div>
+
+          <div class="panel activity-panel">
+            <div class="panel-head"><div><div class="eyebrow">ENGINE LOG</div><h2>Activity</h2></div><span class="badge" id="activityCount">0</span></div>
+            <div id="activityBody" class="activity-body"><div class="empty-state" style="min-height:90px"><span>Engine events appear here.</span></div></div>
+          </div>
+        </aside>
+      </section>
+
+      <section class="panel scanner-panel" id="scanner">
+        <div class="panel-head">
+          <div><div class="eyebrow">HIT &amp; RUN SCANNER</div><h2>Best opportunities right now</h2></div>
+          <div class="scan-meta"><span id="scanUpdated">—</span><span class="badge live"><span class="dot"></span>LIVE</span></div>
+        </div>
+        <div class="table-wrap">
+          <table class="scanner-table">
+            <thead>
+              <tr><th>#</th><th>Market</th><th>Setup</th><th>TF</th><th>Side</th><th>Score</th><th>Entry</th><th>Stop</th><th>Target</th><th>R:R</th><th>Est. win</th><th>Net EV</th><th>Edge</th><th></th></tr>
+            </thead>
+            <tbody id="scannerBody">
+              <tr><td colspan="14" class="empty-cell">Waiting for the first scan…</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="scanner-foot" id="scannerFoot">Connecting to Binance and Delta Exchange…</div>
+      </section>
+
+      <section class="bottom-grid">
+        <div class="panel perf-panel">
+          <div class="panel-head"><div><div class="eyebrow">SELF-LEARNING</div><h2>Performance</h2></div><span class="badge" id="perfTrades">0 trades</span></div>
+          <div class="perf-kpis" id="perfKpis"></div>
+          <div class="equity-wrap"><canvas id="equityChart" height="120"></canvas><div class="equity-empty" id="equityEmpty">Equity curve builds as trades close</div></div>
+          <div class="perf-note" id="perfNote"></div>
+        </div>
+
+        <div class="position-stack" id="positions">
+          <div class="panel positions-panel">
+            <div class="panel-head"><div><div class="eyebrow">PAPER BOOK</div><h2>Paper positions</h2></div><span class="badge" id="paperPosCount">0</span></div>
+            <div id="positionsBody" class="positions-body"><div class="empty-state"><span class="empty-icon">◎</span><strong>No open paper positions</strong><span>Paper positions appear here when a setup is executed.</span></div></div>
+          </div>
+          <div class="panel positions-panel delta-positions-panel">
+            <div class="panel-head"><div><div class="eyebrow" id="deltaPositionsVenue">DELTA INDIA · LIVE</div><h2>Live positions</h2></div><div class="panel-head-actions"><button type="button" class="danger-btn kill-all-btn" id="killAllTrades">KILL ALL TRADES</button><span class="badge live" id="deltaPosCount">0</span></div></div>
+            <div id="deltaPositionsSync" class="delta-position-sync">Waiting for Delta position sync…</div>
+            <div id="deltaPositionsBody" class="positions-body"><div class="empty-state"><span class="empty-icon">◎</span><strong>No open Delta positions</strong><span>Open positions from Delta India will appear here automatically.</span></div></div>
+          </div>
+        </div>
+
+        <div class="panel journal-panel" id="learning">
+          <div class="panel-head"><div><div class="eyebrow">MODEL MEMORY</div><h2>Journal &amp; lessons</h2></div><button class="ghost-btn" id="viewAllBtn">Trades</button></div>
+          <div class="journal-tabs" id="journalTabs">
+            <button class="active" data-tab="lessons">Lessons</button>
+            <button data-tab="learning">Learning</button>
+            <button data-tab="trades">Trades</button>
+          </div>
+          <div id="journalBody" class="journal-body"></div>
+          <div id="learningBody" class="learning-body hidden"></div>
+          <div id="tradesBody" class="trades-body hidden"></div>
+        </div>
+      </section>
+
+      <footer class="disclaimer">
+        <div><strong>Research tool, not financial advice.</strong> Derivatives are leveraged and can lose more than your deposit. Paper execution is enabled by default; optional Delta live orders always require manual confirmation. Model estimates are probabilistic, not guarantees.</div>
+        <span id="footerMeta">AURUM v1.0 · Binance + Delta Exchange public data</span>
+      </footer>
+    </main>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<dialog id="settingsDialog" class="modal">
+  <div class="modal-card">
+    <div class="modal-head"><div><div class="eyebrow">CONFIGURATION</div><h2>Risk &amp; automation</h2></div><button class="icon-btn" data-close="settingsDialog" aria-label="Close">×</button></div>
+    <section class="delta-setup-panel" aria-label="Delta Exchange setup">
+      <div class="ai-status" id="deltaStatus">Delta is not configured.</div>
+      <div class="field-grid">
+        <label>Delta API key<input id="deltaApiKey" type="password" autocomplete="off" placeholder="Paste Delta API key"></label>
+        <label>Delta API secret<input id="deltaApiSecret" type="password" autocomplete="off" placeholder="Paste Delta API secret"></label>
+      </div>
+      <label class="toggle-row standalone">
+        <div><strong>Manual confirmation required</strong><span>Live orders always need a manual confirmation; autopilot cannot submit real orders</span></div>
+        <input type="checkbox" id="deltaConfirm" checked disabled><span class="toggle"></span>
+      </label>
+      <div class="modal-actions delta-actions">
+        <button type="button" class="primary-btn" id="setupDelta">Verify &amp; arm Delta</button>
+        <button type="button" class="danger-btn" id="terminateDelta">Terminate all Delta trades</button>
+      </div>
+    </section>
+    <div class="field-grid">
+      <label>Paper risk per trade (%)<input id="setRisk" type="number" step="0.05" min="0.1" max="3"></label>
+      <label>Max open positions<input id="setMaxPos" type="number" step="1" min="1" max="10"></label>
+      <label>Minimum signal score<input id="setMinScore" type="number" step="1" min="40" max="95"></label>
+      <label>Daily loss cap (%)<input id="setDailyLoss" type="number" step="0.1" min="0.5" max="15"></label>
+      <label>Cooldown per market (min)<input id="setCooldown" type="number" step="1" min="1" max="240"></label>
+      <label>Leverage cap (×)<input id="setLeverage" type="number" step="0.5" min="1" max="20"></label>
+      <label>Portfolio heat cap (%)<input id="setHeat" type="number" step="0.1" min="0.5" max="10"></label>
+      <label>Max consecutive losses<input id="setLossStreak" type="number" step="1" min="0" max="10"></label>
+      <label>Loss-streak pause (min)<input id="setLossPause" type="number" step="1" min="0" max="1440"></label>
+      <label>Max spread (bps)<input id="setSpread" type="number" step="0.5" min="1" max="50"></label>
+      <label>Min book depth ($)<input id="setDepth" type="number" step="1000" min="0" max="5000000"></label>
+    </div>
+    <label class="toggle-row standalone">
+      <div><strong>Autopilot</strong><span>Execute qualified paper setups; live orders still require confirmation</span></div>
+      <input type="checkbox" id="setAuto"><span class="toggle"></span>
+    </label>
+    <div class="ai-status" id="aiStatus"></div>
+    <div class="settings-note">AI keys are read from <code>.env</code> (Google Gemini with automatic Groq fallback). Without a key, AURUM runs its deterministic sentiment engine.</div>
+    <div class="settings-note" id="researchStatus">Historical strategy research has not been run in this session.</div>
+    <div class="modal-actions">
+      <button type="button" class="ghost-btn" id="runResearch">Run 30-day research</button>
+      <button type="button" class="danger-btn" id="resetBtn">Reset paper account</button>
+      <button type="button" class="primary-btn" id="saveSettings">Save settings</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="tradeDialog" class="modal">
+  <div class="modal-card trade-modal-card">
+    <div class="modal-head"><div><div class="eyebrow">ORDER TICKET</div><h2>Confirm paper trade</h2></div><button class="icon-btn" data-close="tradeDialog" aria-label="Close">×</button></div>
+    <div id="tradePreview" class="trade-preview"></div>
+    <div class="modal-actions"><button type="button" class="ghost-btn" data-close="tradeDialog">Cancel</button><button type="button" class="primary-btn" id="confirmTrade">Execute paper trade</button></div>
+  </div>
+</dialog>
+
+<script src="/vendor/lightweight-charts.js"></script>
+<script src="/app.js?v=1.2.9"></script>
+</body>
+</html>
