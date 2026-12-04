@@ -18,7 +18,7 @@ A self-hosted research and algorithmic-trading terminal for **Bitcoin** and **go
 | Market sentiment | Weighted composite of trend, momentum, flow, structure, derivatives and basis, plus a bounded gold macro/PAXG-premium tilt, with confidence and regime labels |
 | Hit-and-run scanner | Range breakout, momentum burst, VWAP reclaim, trend pullback, liquidity sweep, range fade — across 5m/15m/1h |
 | Trade planning | Entry, ATR/swing stop, TP1/TP2, R:R, risk-based quantity, **net-of-cost EV**, funding drag, session/volatility size multiplier, spread/depth/data-quality gates |
-| AI brain | Google Gemini (native `generateContent`) with automatic model fallback, strict-JSON briefs and post-trade reviews; Groq fallback; deterministic fallback always available |
+| AI brain | Google Gemini (native `generateContent`) with automatic model fallback, strict-JSON briefs and post-trade reviews; Groq and optional xAI Grok fallbacks; deterministic fallback always available |
 | Execution | Paper broker with realistic fees, slippage, partial exits, stops, and funding carry; optional Delta India execution uses manually confirmed IOC-limit entries and verified reduce-only TP/SL brackets |
 | Risk controls | Risk % per trade, max concurrent positions, one position per market, daily loss guard, equity floor, **portfolio heat cap**, **consecutive-loss circuit breaker**, cooldowns, leverage cap, spread/depth caps |
 | Self-learning | Smoothed Bayesian win-rate + average-R strategy weights, exploration bonus, regime **and session** memory, confidence calibration, MFE/MAE and funding metrics, AI/rule-based lessons |
@@ -44,6 +44,7 @@ Manual start:
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m app.auth --if-missing
 .\.venv\Scripts\python.exe -m app
 ```
 
@@ -53,7 +54,7 @@ Python 3.11+ is required. Public market data needs no API keys.
 
 ## Add an AI brain (optional)
 
-Copy `.env.example` to `.env` and fill in either provider:
+Copy `.env.example` to `.env` and fill in the providers you use:
 
 ```ini
 # Google Gemini — primary brain
@@ -65,10 +66,14 @@ GEMINI_FALLBACK_MODELS=gemini-3.1-flash-lite,gemini-flash-lite-latest
 GROQ_API_KEY=gsk_...
 GROQ_MODEL=openai/gpt-oss-120b
 GROQ_FALLBACK_MODELS=qwen/qwen3.8-27b,openai/gpt-oss-20b
+
+# Optional xAI Grok fallback
+XAI_API_KEY=...
+GROK_MODEL=grok-4.3
 ```
 
 Restart the server. The header shows `AI · GEMINI`; if Gemini is rate-limited or
-down, AURUM transparently retries with Groq. With no keys it shows `LOCAL ENGINE` —
+down, AURUM tries Groq and then xAI Grok when their keys are configured. With no keys it shows `LOCAL ENGINE` —
 the quantitative engine and deterministic brief remain fully functional.
 
 Provider calls are server-side only, rate-limited by the brief interval, and fail
@@ -235,7 +240,7 @@ All defaults live in `app/config.py` and can be overridden in `.env`. Risk value
 | `AURUM_MAX_SPREAD_BPS` | 12 | Maximum quoted spread |
 | `AI_BRIEF_INTERVAL` | 180 | Seconds between LLM briefs |
 
-The server binds to `127.0.0.1` by default. For a non-loopback bind, set `AURUM_API_TOKEN` in `.env` to a random secret of at least 32 characters; startup is rejected otherwise. When configured, the dashboard prompts for the token and protects API and WebSocket data. Put a TLS reverse proxy in front of any internet-facing deployment. Keep the token private.
+The server binds to `127.0.0.1` by default. The Windows launcher prompts for an initial password for `admin`. For manual or container installs, run `python -m app.auth --if-missing` against the service database. Sign in with that account and use Settings to change the password or sign out. Sessions last 30 days. To recover access, run `python -m app.auth --username admin` on the server. Resetting the password signs out all browsers.
 
 ---
 
@@ -243,7 +248,7 @@ The server binds to `127.0.0.1` by default. For a non-loopback bind, set `AURUM_
 
 Run one AURUM process per database. The scanner, autopilot and exchange reconciliation run in that process. Use the service account’s Python environment and configure its supervisor to restart the process on failure. Set `AURUM_ENV_FILE` in the service environment to select a private configuration file. Set `AURUM_DB` to a local SQLite path outside synchronized folders. Restrict both directories to the service account. The Delta setup dialog writes verified credentials to the selected configuration file.
 
-For remote access, terminate HTTPS at a reverse proxy, set `AURUM_API_TOKEN`, and forward the original Host header and WebSocket upgrades. The token grants access to the entire terminal, including execution controls. Monitor `/health` for process availability and `/ready` for fresh market data with a completed analysis. Detailed feed status is available at `/api/health`. A single market can be ready while the other is degraded.
+For remote access, use HTTPS or an encrypted private network. If you terminate TLS at a reverse proxy, forward the original Host header, HTTPS scheme and WebSocket upgrades, and configure Uvicorn to trust only your proxy. Monitor `/health` for process availability and `/ready` for fresh market data with a completed analysis. Detailed feed status is available after sign-in at `/api/health`.
 
 Before upgrading, take a SQLite online backup or stop the service before copying its database. Restore the backup to a separate directory and run `PRAGMA integrity_check` against the restored file. Test the release in paper mode on that copy with separate configuration and live execution disabled. For a rollback, stop the service and restore the matching application version and database backup together.
 

@@ -14,7 +14,6 @@
 
   const S = {
     data: null,
-    apiToken: "",
     symbol: "BTC",
     tf: "15m",
     ws: null,
@@ -143,21 +142,11 @@
   }
 
   async function fetchJSON(url, options = {}) {
-    const request = () => {
-      const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
-      if (S.apiToken) headers.Authorization = `Bearer ${S.apiToken}`;
-      return fetch(url, { ...options, headers });
-    };
-    let res = await request();
+    const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+    const res = await fetch(url, { ...options, headers });
     if (res.status === 401) {
-      const token = window.prompt("Enter the AURUM API token configured in the server's .env file.");
-      if (!token || !token.trim()) throw new Error("AURUM API token is required.");
-      S.apiToken = token.trim();
-      res = await request();
-      if (res.status === 401) {
-        S.apiToken = "";
-        throw new Error("Invalid AURUM API token.");
-      }
+      location.replace("/login");
+      throw new Error("Please sign in again.");
     }
     let body = null;
     try {
@@ -899,7 +888,6 @@
     }
     S.ws = ws;
     ws.onopen = () => {
-      if (S.apiToken) ws.send(`auth:${S.apiToken}`);
       S.wsConnected = true;
       S.wsRetry = 1500;
       setFeedChip("live", "LIVE FEED");
@@ -1798,6 +1786,12 @@
   // events / boot
   // -------------------------------------------------------------------------
   function bindEvents() {
+    $("#logoutBtn").addEventListener("click", async () => {
+      try {
+        await fetchJSON("/api/logout", {method: "POST"});
+        location.replace("/login");
+      } catch (err) { toast(err.message, "error"); }
+    });
     $("#settingsBtn")?.addEventListener("click", openSettings);
     $("#settingsBtn2")?.addEventListener("click", openSettings);
     $("#deltaChip")?.addEventListener("click", openSettings);

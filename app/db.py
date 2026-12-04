@@ -17,6 +17,14 @@ SCHEMA = """
 PRAGMA journal_mode=WAL;
 PRAGMA foreign_keys=ON;
 
+CREATE TABLE IF NOT EXISTS dashboard_login (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    username TEXT NOT NULL, salt BLOB NOT NULL, password_hash BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dashboard_sessions (
+    digest BLOB PRIMARY KEY, expires_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL

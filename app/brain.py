@@ -300,7 +300,7 @@ class AIBrain:
                     self.last_error = None
                     return text, provider
                 except Exception as exc:  # noqa: BLE001 - fail over
-                    errors.append(str(exc))
+                    errors.append(str(exc).replace(provider["key"], "[redacted]"))
                     continue
             self.errors += 1
             self.last_error = " | ".join(errors)[-400:]

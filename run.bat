@@ -18,6 +18,9 @@ if errorlevel 1 exit /b 1
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt --quiet
 if errorlevel 1 exit /b 1
 
+".venv\Scripts\python.exe" -m app.auth --if-missing
+if errorlevel 1 exit /b 1
+
 ".venv\Scripts\python.exe" -c "from app import config; print(config.PORT)" > "%TEMP%\aurum_port.txt"
 set /p PORT=<"%TEMP%\aurum_port.txt"
 del "%TEMP%\aurum_port.txt" >nul 2>nul

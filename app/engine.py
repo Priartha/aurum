@@ -12,7 +12,7 @@ import numpy as np
 from . import analysis as analysis_mod
 from . import brain as brain_mod
 from . import broker as broker_mod
-from . import live_delta, research
+from . import auth, live_delta, research
 from . import config, db, exchange, indicators as ta, learning, macro as macro_mod, scanner, sessions
 from . import calibration
 
@@ -1154,6 +1154,10 @@ class Engine:
             dead = []
             for ws in list(self.clients):
                 try:
+                    if not auth.valid(ws.cookies.get(auth.COOKIE)):
+                        dead.append(ws)
+                        await ws.close(code=1008)
+                        continue
                     await asyncio.wait_for(ws.send_text(message), timeout=3)
                 except Exception:
                     dead.append(ws)

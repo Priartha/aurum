@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Aurum</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #101217; color: #f1f0eb; font: 1rem/1.5 system-ui, sans-serif; min-height: 100svh; display: grid; place-items: center; padding: 1.5rem; color-scheme: dark; }
+    main { width: min(100%, 24rem); }
+    .brand { color: #e5be73; font-weight: 750; letter-spacing: .2em; }
+    h1 { font-size: 2rem; margin: .6rem 0 1.5rem; }
+    label { display: block; margin: 1rem 0 .35rem; }
+    input, button { width: 100%; padding: .8rem; border-radius: .4rem; font: inherit; }
+    input { border: 1px solid #606570; background: #1b1e26; color: inherit; }
+    button { margin-top: 1.5rem; border: 0; background: #e5be73; color: #15120d; font-weight: 650; cursor: pointer; }
+    button:disabled { opacity: .65; }
+    :focus-visible { outline: 2px solid #f7d693; outline-offset: 3px; }
+    #error { color: #ffb4ab; }
+    a { color: #e5be73; }
+  </style>
+  <script src="/login.js?v=1.2.14" defer></script>
+</head>
+<body>
+  <main>
+    <div class="brand">AURUM</div>
+    <h1 id="title">Sign in</h1>
+    <form method="post" action="/api/login">
+      <div id="userField">
+        <label for="username">Username</label>
+        <input id="username" name="username" autocomplete="username" maxlength="64" required>
+      </div>
+      <label id="passwordLabel" for="password">Password</label>
+      <input type="password" id="password" name="password" autocomplete="current-password" maxlength="256" required>
+      <div id="newField" hidden>
+        <label for="newPassword">New password (at least 12 characters)</label>
+        <input type="password" id="newPassword" name="new_password" autocomplete="new-password" minlength="12" maxlength="256" disabled>
+      </div>
+      <button id="submit" type="submit">Sign in</button>
+      <p role="alert" id="error"></p>
+    </form>
+    <a id="back" href="/" hidden>Back to dashboard</a>
+  </main>
+</body>
+</html>

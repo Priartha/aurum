@@ -122,17 +122,16 @@ class ReleaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(call.args[0] == "DELETE" for call in broker.request.await_args_list))
 
     async def test_unauthenticated_service_rejects_untrusted_origins(self):
-        with patch.object(config, "API_TOKEN", ""):
-            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
-                                         base_url="http://127.0.0.1") as client:
-                response = await client.get("/", headers={"Origin": "https://unrelated.example"})
-                self.assertEqual(response.status_code, 403)
-                self.assertEqual((await client.get("/")).status_code, 200)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                     base_url="http://127.0.0.1") as client:
+            response = await client.get("/", headers={"Origin": "https://unrelated.example"})
+            self.assertEqual(response.status_code, 403)
+            self.assertEqual((await client.get("/")).status_code, 303)
 
     async def test_invalid_credential_input_is_redacted(self):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
                                      base_url="http://127.0.0.1") as client:
-            with patch.object(config, "API_TOKEN", ""):
+            with patch("app.main.auth.valid", return_value=True):
                 response = await client.post("/api/delta/setup", json={"api_key": "private"})
         self.assertEqual(response.status_code, 422)
         self.assertNotIn("private", response.text)

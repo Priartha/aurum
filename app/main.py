@@ -1,20 +1,19 @@
 from __future__ import annotations
 
 import asyncio
-import hmac
-import ipaddress
+import time
 import logging
 from contextlib import asynccontextmanager
 from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import config, db, learning
+from . import auth, config, db, learning
 from .brain import AIBrain
 from .broker import BrokerError
 from .engine import Engine
@@ -49,15 +48,6 @@ app = FastAPI(
 
 
 def trusted_request(connection: Request | WebSocket) -> bool:
-    # A tokenless terminal is accessible only through its local socket and name.
-    if not config.API_TOKEN:
-        if connection.url.hostname not in {"127.0.0.1", "::1", "localhost"}:
-            return False
-        try:
-            if not connection.client or not ipaddress.ip_address(connection.client.host).is_loopback:
-                return False
-        except ValueError:
-            return False
     origin = connection.headers.get("origin")
     if origin is None:
         return True
@@ -73,14 +63,12 @@ async def web_cache_control(request: Request, call_next):
     """Keep the local dashboard assets in sync after an upgrade."""
     if not trusted_request(request):
         return JSONResponse(status_code=403, content={"error": "Untrusted request origin or host"})
-    if config.API_TOKEN and request.url.path.startswith("/api/"):
-        scheme, separator, token = request.headers.get("authorization", "").partition(" ")
-        if (
-            scheme.lower() != "bearer"
-            or not separator
-            or not hmac.compare_digest(token.encode(), config.API_TOKEN.encode())
-        ):
-            return JSONResponse(status_code=401, content={"error": "Authentication required"})
+    path = request.url.path
+    needs_session = path.startswith("/api/") and path != "/api/login"
+    if (needs_session or path in {"/", "/index.html"}) and not auth.valid(request.cookies.get(auth.COOKIE)):
+        if needs_session:
+            return JSONResponse({"error": "Sign in required"}, status_code=401, headers={"Cache-Control": "no-store"})
+        return RedirectResponse("/login", status_code=303, headers={"Cache-Control": "no-store"})
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
@@ -88,11 +76,79 @@ async def web_cache_control(request: Request, call_next):
         response.headers["Cache-Control"] = "no-store"
     if request.url.path in {"/", "/index.html", "/styles.css", "/app.js"}:
         response.headers["Cache-Control"] = "no-cache, must-revalidate"
+    if path in {"/", "/index.html", "/login"}:
+        response.headers["Cache-Control"] = "no-store"
     return response
 
 
 def engine_of(request: Request) -> Engine:
     return request.app.state.engine
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class PasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=12, max_length=256)
+
+
+@app.get("/login", include_in_schema=False)
+async def login_page(request: Request):
+    if auth.valid(request.cookies.get(auth.COOKIE)):
+        return RedirectResponse("/", status_code=303)
+    return FileResponse(config.WEB_DIR / "login.html")
+
+
+def signed_in(request: Request, session: str) -> JSONResponse:
+    response = JSONResponse({"ok": True})
+    response.set_cookie(auth.COOKIE, session, max_age=auth.LIFETIME, httponly=True,
+                        secure=request.url.scheme == "https", samesite="strict", path="/")
+    return response
+
+
+_login_lock = asyncio.Lock()
+_failed: dict[str, list[float]] = {}
+
+
+async def check_credentials(request: Request, username: str | None, password: str, new_password: str | None = None):
+    peer = request.client.host if request.client else "local"
+    async with _login_lock:
+        now = time.monotonic()
+        for address, attempts in list(_failed.items()):
+            recent = [t for t in attempts if now - t < 60]
+            if recent:
+                _failed[address] = recent
+            else:
+                del _failed[address]
+        if len(_failed.get(peer, [])) >= 6:
+            raise HTTPException(429, "Too many attempts. Try again in one minute.")
+        session = await asyncio.to_thread(auth.authenticate, username, password, new_password)
+        if session is None:
+            _failed.setdefault(peer, []).append(now)
+            raise HTTPException(401, "Username or password is incorrect.")
+        _failed.pop(peer, None)
+        return signed_in(request, session)
+
+
+@app.post("/api/login")
+async def login(request: Request, body: LoginRequest):
+    return await check_credentials(request, body.username, body.password)
+
+
+@app.post("/api/password")
+async def change_password(request: Request, body: PasswordRequest):
+    return await check_credentials(request, None, body.current_password, body.new_password)
+
+
+@app.post("/api/logout")
+async def logout(request: Request):
+    auth.revoke(request.cookies.get(auth.COOKIE))
+    response = JSONResponse({"ok": True})
+    response.delete_cookie(auth.COOKIE, path="/")
+    return response
 
 
 class OpenTradeRequest(BaseModel):
@@ -394,19 +450,11 @@ async def run_research(request: Request, window_days: int = Query(30, ge=30, le=
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket) -> None:
     engine: Engine = websocket.app.state.engine
-    if not trusted_request(websocket):
+    if not trusted_request(websocket) or not auth.valid(websocket.cookies.get(auth.COOKIE)):
         await websocket.close(code=1008)
         return
     await websocket.accept()
     try:
-        if config.API_TOKEN:
-            auth_message = await asyncio.wait_for(websocket.receive_text(), timeout=5)
-            if (
-                not auth_message.startswith("auth:")
-                or not hmac.compare_digest(auth_message[5:].encode(), config.API_TOKEN.encode())
-            ):
-                await websocket.close(code=1008)
-                return
         await engine.connect(websocket)
         while True:
             message = await websocket.receive_text()

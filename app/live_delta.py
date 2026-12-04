@@ -144,7 +144,7 @@ class LiveDeltaBroker:
 
     def status(self) -> dict[str, Any]:
         return {
-            "configured": bool(self.api_key and self.api_secret),
+            "configured": bool((self.api_key and self.api_secret) or (config.DELTA_API_KEY and config.DELTA_API_SECRET)),
             "enabled": self.enabled,
             "venue": "Delta India Demo" if config.DELTA_ENVIRONMENT == "india_demo" else "Delta India",
             "environment": config.DELTA_ENVIRONMENT,
@@ -173,17 +173,20 @@ class LiveDeltaBroker:
         self._execution_error = None
 
     def _headers(self, method: str, path: str, query: str, payload: str) -> dict[str, str]:
-        if not self.api_key or not self.api_secret:
+        key, secret = self.api_key, self.api_secret
+        if not key and method == "GET" and path == "/v2/wallet/balances":
+            key, secret = config.DELTA_API_KEY, config.DELTA_API_SECRET
+        if not key or not secret:
             raise LiveDeltaError("Delta credentials are not configured")
         timestamp = str(int(time.time()))
         prehash = method + timestamp + path + query + payload
         signature = hmac.new(
-            self.api_secret.encode("utf-8"),
+            secret.encode("utf-8"),
             prehash.encode("utf-8"),
             hashlib.sha256,
         ).hexdigest()
         return {
-            "api-key": self.api_key,
+            "api-key": key,
             "timestamp": timestamp,
             "signature": signature,
             "Content-Type": "application/json",

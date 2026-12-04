@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import ipaddress
 import os
 from pathlib import Path
 
@@ -12,19 +11,10 @@ load_dotenv(ENV_FILE)
 
 APP_NAME = "AURUM"
 APP_TAGLINE = "BTC · GOLD MARKET INTELLIGENCE"
-VERSION = "1.2.13"
+VERSION = "1.2.14"
 
 HOST = os.getenv("AURUM_HOST", "127.0.0.1")
 PORT = int(os.getenv("AURUM_PORT", "8000"))
-API_TOKEN = os.getenv("AURUM_API_TOKEN", "").strip()
-try:
-    _loopback_host = HOST.lower() == "localhost" or ipaddress.ip_address(HOST).is_loopback
-except ValueError:
-    _loopback_host = False
-if API_TOKEN and len(API_TOKEN) < 32:
-    raise ValueError("AURUM_API_TOKEN must contain at least 32 characters")
-if not _loopback_host and not API_TOKEN:
-    raise ValueError("AURUM_API_TOKEN is required when AURUM_HOST is not a loopback address")
 DB_PATH = Path(os.getenv("AURUM_DB", str(ROOT / "data" / "aurum.db")))
 WEB_DIR = ROOT / "web"
 
@@ -139,6 +129,12 @@ AI = {
             if m.strip()
         ],
     },
+    "grok": {
+        "api": "openai",
+        "key": os.getenv("XAI_API_KEY") or os.getenv("GROK_API_KEY", ""),
+        "base": "https://api.x.ai/v1",
+        "model": os.getenv("GROK_MODEL", "grok-4.3"),
+    },
     "groq": {
         "api": "openai",
         "key": os.getenv("GROQ_API_KEY", ""),
@@ -153,7 +149,7 @@ AI = {
         ],
     },
 }
-AI_PROVIDER_ORDER = [p.strip() for p in os.getenv("AI_PROVIDER_ORDER", "gemini,groq").split(",") if p.strip()]
+AI_PROVIDER_ORDER = [p.strip() for p in os.getenv("AI_PROVIDER_ORDER", "gemini,groq,grok").split(",") if p.strip()]
 AI_BRIEF_INTERVAL = int(os.getenv("AI_BRIEF_INTERVAL", "180"))
 AI_ENABLED = os.getenv("AI_ENABLED", "true").lower() in ("1", "true", "yes", "on")
 
