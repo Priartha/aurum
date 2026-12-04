@@ -297,7 +297,12 @@ def build_opportunities(
             notional = round(qty * price, 2)
             rr = round(abs(tp2 - price) / risk_per_unit, 2) if risk_per_unit else 0.0
 
-            win_prob = clamp(0.30 + score / 100 * 0.38 + (win_rate / 100 - 0.5) * 0.18, 0.35, 0.72)
+            model_prob = clamp(
+                0.30 + score / 100 * 0.38 + (win_rate / 100 - 0.5) * 0.18,
+                0.35,
+                0.72,
+            )
+            win_prob = calibration.blend_probability(cal_row, model_prob)
             ev_r, cost_r, funding_drag_r, ev_r_net = expectancy(
                 price, stop, tp1, tp2, direction, win_prob,
                 round_trip_bps,

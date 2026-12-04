@@ -31,6 +31,7 @@
     rsiChart: null,
     rsiSeries: null,
     planLines: [],
+    chartVisibility: { ema20: true, ema50: true, ema200: true, vwap: true, bb: true },
     pendingOpp: null,
     deltaPreviewToken: 0,
     deltaSetupMessage: null,
@@ -331,6 +332,11 @@
       $("#sentLabel-" + sym).className = scoreClass(score);
       $("#sentScore-" + sym).textContent = `${score > 0 ? "+" : ""}${score.toFixed(0)} / 100`;
       $("#sentConf-" + sym).textContent = m.sentiment_confidence != null ? `${Number(m.sentiment_confidence).toFixed(0)}% confidence` : "—";
+      const forecast = String(m.forecast || "SIDEWAYS");
+      const forecastEl = $("#forecast-" + sym);
+      forecastEl.textContent = `${forecast} · ${Number(m.forecast_probability ?? 50).toFixed(0)}%`;
+      forecastEl.className = forecast === "UP" ? "positive" : forecast === "DOWN" ? "negative" : "";
+      forecastEl.title = "Probabilistic multi-timeframe model estimate, not a guarantee.";
       const fill = $("#sentFill-" + sym);
       const width = Math.min(50, Math.abs(score) / 2);
       fill.className = `sent-fill ${score >= 0 ? "pos" : "neg"}`;
@@ -502,6 +508,7 @@
     const held = new Set((S.data.positions || []).map((p) => p.symbol));
     const body = $("#scannerBody");
     const empirical = S.data.empirical || {};
+    const watched = getWatched();
     if (!opps.length) {
       const measured = empirical.available
         ? ` Empirical replay of ${Number(empirical.replay_trades || 0).toLocaleString()} real signals: ${empirical.positive_cells}/${empirical.calibrated_cells} cells positive after costs, so the scanner is staying flat rather than forcing a trade.`
@@ -514,7 +521,7 @@
             ? `<button class="exec-btn" disabled>In trade</button>`
             : o.actionable
             ? `<button class="exec-btn" data-opp-id="${esc(o.id)}">Execute</button>`
-            : `<button class="exec-btn" disabled>Watch</button>`;
+            : `<button class="exec-btn watch-btn ${watched.has(o.id) ? "watching" : ""}" data-watch-id="${esc(o.id)}">${watched.has(o.id) ? "Watching" : "Watch"}</button>`;
           const title = esc([...(o.reasons || []), ...(o.warnings || [])].join(" · "));
           return `<tr data-symbol="${esc(o.symbol)}" data-tf="${esc(o.timeframe)}" title="${title}">
             <td class="rank">${o.rank}</td>
@@ -543,6 +550,23 @@
       : "";
     $("#scannerFoot").innerHTML = `<span>${opps.length} setups · ${actionable} actionable above ${Number(threshold).toFixed(0)} · autopilot ${auto}${edge}</span><span>updated ${S.data.updated_at ? timeAgo(S.data.updated_at) : "-"}</span>`;
     $("#scanUpdated").textContent = S.data.updated_at ? timeAgo(S.data.updated_at) : "-";
+  }
+
+  function getWatched() {
+    try {
+      return new Set(JSON.parse(localStorage.getItem("aurum.watched") || "[]"));
+    } catch (_) {
+      return new Set();
+    }
+  }
+
+  function toggleWatch(id) {
+    const watched = getWatched();
+    if (watched.has(id)) watched.delete(id);
+    else watched.add(id);
+    localStorage.setItem("aurum.watched", JSON.stringify([...watched]));
+    renderScanner();
+    toast(watched.has(id) ? "Setup added to watchlist." : "Setup removed from watchlist.", "success");
   }
 
   async function loadEmpiricalBoard() {
@@ -1030,6 +1054,19 @@
     S.chartReady = true;
   }
 
+  function applyChartVisibility() {
+    const v = S.chartVisibility;
+    ["ema20", "ema50", "ema200", "vwap"].forEach((key) => {
+      S.overlaySeries[key]?.applyOptions({ visible: Boolean(v[key]) });
+    });
+    ["bbUp", "bbLow"].forEach((key) => {
+      S.overlaySeries[key]?.applyOptions({ visible: Boolean(v.bb) });
+    });
+    $$("#chartControls [data-overlay]").forEach((button) => {
+      button.classList.toggle("active", Boolean(v[button.dataset.overlay]));
+    });
+  }
+
   async function loadChart(fit = false) {
     if (!S.chartReady) return;
     const token = ++S.chartToken;
@@ -1052,6 +1089,29 @@
         if (S.overlaySeries[key]) S.overlaySeries[key].setData(data.overlays?.[sourceKey] || []);
       });
       S.rsiSeries.setData(data.rsi || []);
+      const markers = [];
+      if (data.plan && data.candles?.length) {
+        const last = data.candles[data.candles.length - 1];
+        markers.push({
+          time: last.time,
+          position: data.plan.side === "long" ? "belowBar" : "aboveBar",
+          color: data.plan.side === "long" ? "#2ed3a0" : "#ff6b6b",
+          shape: data.plan.side === "long" ? "arrowUp" : "arrowDown",
+          text: `${data.plan.setup} · ${data.plan.score.toFixed(0)}`,
+        });
+      }
+      if (data.position && data.candles?.length) {
+        const last = data.candles[data.candles.length - 1];
+        markers.push({
+          time: last.time,
+          position: data.position.side === "long" ? "belowBar" : "aboveBar",
+          color: "#e8b44a",
+          shape: "circle",
+          text: "OPEN",
+        });
+      }
+      if (S.candleSeries.setMarkers) S.candleSeries.setMarkers(markers);
+      applyChartVisibility();
       if (fit) S.priceChart.timeScale().fitContent();
       if (data.candles?.length) setOHLC(data.candles[data.candles.length - 1]);
       const lastRsi = (data.rsi || []).slice(-1)[0];
@@ -1794,6 +1854,12 @@
     });
 
     $("#scannerBody")?.addEventListener("click", (e) => {
+      const watch = e.target.closest("[data-watch-id]");
+      if (watch) {
+        e.stopPropagation();
+        toggleWatch(watch.dataset.watchId);
+        return;
+      }
       const btn = e.target.closest("[data-opp-id]");
       if (btn) {
         openTradeDialog(btn.dataset.oppId);
@@ -1801,6 +1867,20 @@
       }
       const row = e.target.closest("tr[data-symbol]");
       if (row) selectSymbol(row.dataset.symbol, row.dataset.tf);
+    });
+    $("#chartControls")?.addEventListener("click", (e) => {
+      const button = e.target.closest("[data-overlay]");
+      if (button) {
+        const key = button.dataset.overlay;
+        S.chartVisibility[key] = !S.chartVisibility[key];
+        applyChartVisibility();
+        return;
+      }
+      if (e.target.closest("[data-chart-reset]")) {
+        S.chartVisibility = { ema20: true, ema50: true, ema200: true, vwap: true, bb: true };
+        applyChartVisibility();
+        S.priceChart?.timeScale().fitContent();
+      }
     });
 
     ["#positionsBody", "#deltaPositionsBody"].forEach((selector) => {

@@ -499,8 +499,13 @@ def composite_sentiment(analyses: dict[str, dict[str, Any]]) -> dict[str, Any]:
         return {"score": 0.0, "label": "Neutral", "confidence": 0.0}
     score /= total_w
     confidence /= total_w
+    probability = 50.0 + min(25.0, abs(score) * 0.25) * min(1.0, confidence / 70.0)
+    direction = "UP" if score > 8 else "DOWN" if score < -8 else "SIDEWAYS"
     return {
         "score": round(clamp(score, -100, 100), 1),
         "label": _label(score),
         "confidence": round(confidence, 1),
+        "forecast": direction,
+        "forecast_probability": round(probability if direction != "SIDEWAYS" else 50.0, 1),
+        "forecast_horizon": "next 24h",
     }

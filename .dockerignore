@@ -1,0 +1,10 @@
+**
+!requirements.txt
+!app/
+!app/*.py
+!web/
+!web/**
+!tools/
+!tools/optimize.py
+!data/
+!data/calibration.json

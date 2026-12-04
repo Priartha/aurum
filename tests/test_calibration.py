@@ -68,6 +68,12 @@ class CalibrationQueryTests(unittest.TestCase):
         self.assertLess(blended, 0.10)
         self.assertGreater(blended, -0.60)
 
+    def test_probability_uses_measured_tp1_rate_with_sample_shrinkage(self):
+        row = self.cell(n=900, tp1_rate=80.0)
+        probability = calibration.blend_probability(row, 0.50)
+        self.assertGreater(probability, 0.70)
+        self.assertLessEqual(probability, 0.75)
+
     def test_size_and_score_tiers_follow_the_lower_bound(self):
         good = self.cell(edge_low_r=0.20)
         neutral = self.cell(edge_low_r=0.0)

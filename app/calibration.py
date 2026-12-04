@@ -133,6 +133,20 @@ def blend_net_expectancy(row: dict[str, Any] | None, model_net_r: float) -> floa
     return (1.0 - weight) * reference + weight * net
 
 
+def blend_probability(row: dict[str, Any] | None, model_probability: float) -> float:
+    """Blend measured TP1 probability with the model using sample-size weight."""
+    model = _clamp(float(model_probability), 0.30, 0.75)
+    if not row or int(row.get("n") or 0) < MIN_SAMPLES:
+        return round(model, 4)
+    measured = _safe(row.get("tp1_rate"))
+    if measured is None:
+        return round(model, 4)
+    n = int(row.get("n") or 0)
+    weight = n / (n + PRIOR_TRADES)
+    measured = _clamp(measured / 100.0, 0.20, 0.80)
+    return round(_clamp(model * (1.0 - weight) + measured * weight, 0.30, 0.75), 4)
+
+
 def size_multiplier(row: dict[str, Any] | None) -> float:
     """Risk multiplier from the lower confidence bound (never above 1.1x)."""
     if not row:

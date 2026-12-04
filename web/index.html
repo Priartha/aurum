@@ -108,6 +108,7 @@
             <div class="sent-track"><span class="sent-mid"></span><div class="sent-fill" id="sentFill-BTC"></div></div>
             <div class="mc-sent-score"><span id="sentScore-BTC">—</span><span id="sentConf-BTC">—</span></div>
           </div>
+          <div class="mc-forecast"><span>Model forecast · next 24h</span><strong id="forecast-BTC">—</strong></div>
           <div class="mc-stats">
             <div><span>Funding</span><strong id="funding-BTC">—</strong></div>
             <div><span>Open interest</span><strong id="oi-BTC">—</strong></div>
@@ -134,6 +135,7 @@
             <div class="sent-track"><span class="sent-mid"></span><div class="sent-fill" id="sentFill-GOLD"></div></div>
             <div class="mc-sent-score"><span id="sentScore-GOLD">—</span><span id="sentConf-GOLD">—</span></div>
           </div>
+          <div class="mc-forecast"><span>Model forecast · next 24h</span><strong id="forecast-GOLD">—</strong></div>
           <div class="mc-stats">
             <div><span>Funding</span><strong id="funding-GOLD">—</strong></div>
             <div><span>Open interest</span><strong id="oi-GOLD">—</strong></div>
@@ -157,7 +159,17 @@
               <div class="chart-meta"><strong id="chartPrice">—</strong><span id="chartChange" class="delta flat">—</span></div>
             </div>
           </div>
-          <div class="ohlc-row" id="ohlcRow"><span>O <b>—</b></span><span>H <b>—</b></span><span>L <b>—</b></span><span>C <b>—</b></span><span class="chart-source" id="chartSource"></span></div>
+           <div class="chart-tools">
+             <div class="ohlc-row" id="ohlcRow"><span>O <b>—</b></span><span>H <b>—</b></span><span>L <b>—</b></span><span>C <b>—</b></span><span class="chart-source" id="chartSource"></span></div>
+             <div class="chart-controls" id="chartControls">
+               <button class="chart-control active" data-overlay="ema20">EMA20</button>
+               <button class="chart-control active" data-overlay="ema50">EMA50</button>
+               <button class="chart-control active" data-overlay="ema200">EMA200</button>
+               <button class="chart-control active" data-overlay="vwap">VWAP</button>
+               <button class="chart-control active" data-overlay="bb">BANDS</button>
+               <button class="chart-control" data-chart-reset>RESET</button>
+             </div>
+           </div>
           <div id="priceChart" class="price-chart"><div class="chart-loading">Loading market structure…</div></div>
           <div class="chart-subhead"><span>RSI · 14</span><span id="rsiValue">—</span></div>
           <div id="rsiChart" class="rsi-chart"></div>
