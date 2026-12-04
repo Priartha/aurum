@@ -86,10 +86,10 @@ class MacroDesk:
 
     async def _fred(self, series: str) -> list[tuple[str, float]]:
         start = (datetime.now(timezone.utc) - timedelta(days=550)).date().isoformat()
-        url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}&cosd={start}"
+        url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}"
         resp = await self.client.get(url)
         resp.raise_for_status()
-        return _parse_fred_csv(resp.text)
+        return [row for row in _parse_fred_csv(resp.text) if row[0] >= start]
 
     async def _gold_spot(self) -> dict[str, Any]:
         resp = await self.client.get("https://api.gold-api.com/price/XAU")
