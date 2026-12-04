@@ -354,16 +354,40 @@ async def research(limit: int = Query(100, ge=1, le=200)) -> dict[str, Any]:
     return {"strategies": db.recent_research(limit)}
 
 
+@app.get("/api/calibration")
+async def calibration_table(limit: int = Query(40, ge=1, le=200)) -> dict[str, Any]:
+    from . import calibration
+
+    payload = calibration.load()
+    cells = list((payload.get("cells") or {}).items())
+    cells.sort(key=lambda kv: float(kv[1].get("edge_low_r") or 0), reverse=True)
+    return {
+        "summary": calibration.summary(),
+        "top": [{"cell": key, **row} for key, row in cells[:limit]],
+        "bottom": [{"cell": key, **row} for key, row in cells[-limit:]],
+        "sessions": payload.get("sessions") or {},
+    }
+
+
+@app.get("/api/research/status")
+async def research_status(request: Request) -> dict[str, Any]:
+    return engine_of(request).research_status
+
+
 @app.post("/api/research/run")
-async def run_research(request: Request, window_days: int = Query(30, ge=30, le=365)) -> dict[str, Any]:
+async def run_research(request: Request, window_days: int = Query(30, ge=30, le=365), background: bool = False):
     engine = engine_of(request)
-    if engine.research_lock.locked():
+    if engine.research_task and not engine.research_task.done():
+        if background and engine.research_status["window_days"] == window_days:
+            return JSONResponse(engine.research_status, status_code=202)
         raise HTTPException(409, "A research run is already in progress")
-    async with engine.research_lock:
-        try:
-            result = await engine.run_historical_research(window_days)
-        except ExchangeError as exc:
-            raise HTTPException(502, str(exc)) from exc
+    engine.research_status = {"id": db.new_id("research"), "state": "running", "window_days": window_days}
+    engine.research_task = asyncio.create_task(engine.research_job(window_days))
+    if background:
+        return JSONResponse(engine.research_status, status_code=202)
+    result = await asyncio.shield(engine.research_task)
+    if result["state"] == "failed":
+        raise HTTPException(502, result["error"])
     return {"ok": True, **result}
 
 

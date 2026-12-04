@@ -102,6 +102,7 @@ Before a setup is actionable the scanner requires:
 
 - score ≥ `min_score`;
 - **net expectancy ≥ 0.05R after round-trip fees, slippage, the quoted spread and expected funding carry**;
+- no large-sample empirical veto (see below);
 - spread ≤ `max_spread_bps` and top-of-book depth ≥ `min_depth_usd`;
 - data quality ≥ 55;
 - for gold, COMEX must be open unless the setup is strong enough to justify the thin session.
@@ -127,7 +128,34 @@ weight            = shrink_toward_1_until_6_trades(weight)
 
 This is deliberately **online adaptive weighting, not an unbounded neural net** — it cannot hallucinate trades, and sample-size shrinkage prevents one lucky trade from dominating. It is a learning system, not a guarantee of profit.
 
-### 4. Risk & execution
+### 4. Empirical calibration from real candles
+
+`tools/optimize.py` replays the scanner on Binance BTC and PAXG candles: 120 days at 5m, 15m and 1h, and 1,000 days at 4h. It checks 4h pullbacks separately on the preceding 600 days, with independent indicator warm-up and no positions crossing the boundary.
+
+- entry at the next candle open after the signal (no look-ahead);
+- ATR/swing stops wide enough to keep estimated execution costs at or below 0.25R; half exits at TP1 and the remainder trails toward TP2 (3R on 4h);
+- a conservative intrabar rule that resolves a bar touching both stop and target in favour of the stop;
+- round-trip fees, slippage and a spread floor deducted from every trade;
+- time stop at the configured maximum hold for that timeframe.
+
+Results are stored in `data/calibration.json` as per setup/symbol/timeframe cells with trade count, TP1/TP2/stop hit rates, net expectancy in R, and a lower confidence bound. The scanner then:
+
+- blends the empirical net expectancy into the model's net EV, shrunk toward the model value by sample size (`n / (n + 80)`); costs are deducted once, not twice. The shrink is one-sided for losers: a measured negative cell is never rescued by the heuristic model, whose reference is capped at zero;
+- scales position size down when the lower bound is weak, never up beyond 1.1×;
+- nudges the setup score by at most ±5 points;
+- **vetoes a setup entirely** only when a cell has ≥120 replay trades and its lower-bound net expectancy is below −0.20R.
+
+Cells with fewer than 20 trades are ignored, so a quiet setup simply keeps the model estimate. Refresh the table any time with:
+
+```
+.\.venv\Scripts\python.exe tools\optimize.py --days 120
+```
+
+The API reloads the file automatically on the next scan; no restart is needed. This is walk-forward in spirit but not a guarantee: one 120-day window can still be regime-specific, and the replay approximates portfolio overlap rather than simulating every simultaneous position.
+
+**4h qualification.** Only shallow EMA-trend pullbacks are eligible for paper execution on 4h. For the same instrument and direction, the lower confidence bound on mean net R must exceed zero in both windows. The GOLD long pullback earned +0.273R per trade across 102 recent signals but lost 0.104R per trade across 57 earlier signals. None of the four instrument/direction pairs qualified. The dashboard reports the qualifying count separately from the pooled averages. Historical net R excludes funding.
+
+### 5. Risk & execution
 
 - Paper risk per trade defaults to **0.75% of equity**; paper quantity is derived from stop distance and a session/volatility size multiplier. Delta live quantity is selected manually in the order ticket.
 - Notional is capped at **5× equity**; one position per market; max 3 concurrent.
@@ -230,6 +258,7 @@ Before upgrading, take a SQLite online backup or stop the service before copying
 | POST | `/api/trade/open` | Open a paper trade, or submit a manually selected contract quantity when Delta live is armed |
 | POST | `/api/trade/{id}/close` | Close a paper or Delta position |
 | GET | `/api/performance` | KPIs, equity curve, calibration |
+| GET | `/api/calibration` | Empirical replay summary and per-cell edge |
 | GET | `/api/trades`, `/api/lessons` | Journal data |
 | POST | `/api/settings` | Update risk/automation |
 | POST | `/api/reset` | Reset paper account |

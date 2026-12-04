@@ -501,8 +501,12 @@
     const opps = S.data.opportunities || [];
     const held = new Set((S.data.positions || []).map((p) => p.symbol));
     const body = $("#scannerBody");
+    const empirical = S.data.empirical || {};
     if (!opps.length) {
-      setHTML(body, `<tr><td colspan="14" class="empty-cell">No qualified setup right now. The scanner is watching for a volume-confirmed break, VWAP reclaim, pullback or liquidity sweep.</td></tr>`);
+      const measured = empirical.available
+        ? ` Empirical replay of ${Number(empirical.replay_trades || 0).toLocaleString()} real signals: ${empirical.positive_cells}/${empirical.calibrated_cells} cells positive after costs, so the scanner is staying flat rather than forcing a trade.`
+        : "";
+      setHTML(body, `<tr><td colspan="14" class="empty-cell">No qualified setup right now. The scanner is watching for a volume-confirmed break, VWAP reclaim, pullback or liquidity sweep.${measured}</td></tr>`);
     } else {
       setHTML(body, opps
         .map((o) => {
@@ -524,7 +528,7 @@
             <td class="num">${fmtPrice(o.tp2)}</td>
             <td class="num">${Number(o.rr).toFixed(1)}R</td>
             <td class="win-cell">${Number(o.win_prob).toFixed(0)}%</td>
-            <td class="ev-cell ${dirClass(o.ev_r_net)}">${Number(o.ev_r_net).toFixed(2)}R<span>${Number(o.cost_r || 0).toFixed(2)}R cost${Number(o.funding_drag_r || 0) ? ` · ${Math.abs(Number(o.funding_drag_r)).toFixed(2)}R funding ${Number(o.funding_drag_r) > 0 ? "cost" : "credit"}` : ""}</span></td>
+            <td class="ev-cell ${dirClass(o.ev_r_net)}">${Number(o.ev_r_net).toFixed(2)}R<span>${Number(o.cost_r || 0).toFixed(2)}R cost${Math.abs(Number(o.funding_drag_r || 0)) >= 0.005 ? ` · ${Math.abs(Number(o.funding_drag_r)).toFixed(2)}R funding ${Number(o.funding_drag_r) > 0 ? "cost" : "credit"}` : ""}</span></td>
             <td class="edge-cell">${Number(o.weight).toFixed(2)}×<span>${o.samples ? `${o.samples} trades` : "new"}</span></td>
             <td>${action}</td>
           </tr>`;
@@ -534,8 +538,44 @@
     const actionable = opps.filter((o) => o.actionable).length;
     const threshold = S.data.settings?.min_score ?? 64;
     const auto = S.data.settings?.auto_trade ? "armed" : "off";
-    $("#scannerFoot").innerHTML = `<span>${opps.length} setups · ${actionable} actionable above ${Number(threshold).toFixed(0)} · autopilot ${auto}</span><span>updated ${S.data.updated_at ? timeAgo(S.data.updated_at) : "—"}</span>`;
-    $("#scanUpdated").textContent = S.data.updated_at ? timeAgo(S.data.updated_at) : "—";
+    const edge = empirical.available
+      ? ` · empirical ${empirical.positive_cells}/${empirical.calibrated_cells} cells positive`
+      : "";
+    $("#scannerFoot").innerHTML = `<span>${opps.length} setups · ${actionable} actionable above ${Number(threshold).toFixed(0)} · autopilot ${auto}${edge}</span><span>updated ${S.data.updated_at ? timeAgo(S.data.updated_at) : "-"}</span>`;
+    $("#scanUpdated").textContent = S.data.updated_at ? timeAgo(S.data.updated_at) : "-";
+  }
+
+  async function loadEmpiricalBoard() {
+    const board = $("#empiricalBoard");
+    if (!board) return;
+    try {
+      const result = await fetchJSON("/api/calibration?limit=200");
+      const summary = result.summary || {};
+      if (!summary.available) return;
+      const order = ["BTC|5m", "BTC|15m", "BTC|1h", "BTC|4h", "GOLD|5m", "GOLD|15m", "GOLD|1h", "GOLD|4h"];
+      const rows = (result.top || [])
+        .filter((row) => /\|(5m|15m|1h|4h)\|\*\|\*$/.test(row.cell || ""))
+        .sort((a, b) => order.indexOf(a.cell.replace(/\|\*\|\*$/, "")) - order.indexOf(b.cell.replace(/\|\*\|\*$/, "")));
+      if (!rows.length) return;
+      const blocked = Number(summary.block_samples || 120);
+      const chips = rows
+        .map((row) => {
+          const label = row.cell.replace(/\|\*\|\*$/, "").replace("|", " ");
+          const net = Number(row.net_expectancy_r || 0);
+          const veto = Number(row.n || 0) >= blocked && Number(row.edge_low_r || 0) < -0.2;
+          return `<span class="emp-chip ${net > 0 ? "pos" : "neg"}${veto ? " veto" : ""}">
+            <b>${esc(label)}</b>
+            <span>${net >= 0 ? "+" : ""}${net.toFixed(2)}R net</span>
+            <i>${Number(row.n || 0).toLocaleString()} trades${veto ? " · vetoed" : ""}</i>
+          </span>`;
+        })
+        .join("");
+      const qualified = Object.values(summary.validation || {}).filter(row => row.qualified).length;
+      board.innerHTML = `<div class="emp-head"><strong>Measured edge by market</strong><span>Average net R after fees, slippage and spread · ${qualified} 4h pullback directions passed both windows</span></div><div class="emp-chips">${chips}</div>`;
+      board.hidden = false;
+    } catch {
+      board.hidden = true;
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1139,6 +1179,41 @@
     renderDeltaStatus();
     const dlg = $("#settingsDialog");
     if (!dlg.open) dlg.showModal();
+    loadResearchStatus();
+    loadCalibrationStatus();
+  }
+
+  async function loadCalibrationStatus() {
+    const status = $("#calibrationStatus");
+    if (!status) return;
+    try {
+      const result = await fetchJSON("/api/calibration?limit=1");
+      const s = result.summary || {};
+      if (!s.available) {
+        status.textContent = "Empirical calibration is not loaded. Run tools/optimize.py to replay real candles.";
+        return;
+      }
+      const when = s.generated_at ? timeAgo(s.generated_at) : "recently";
+      status.textContent = `Empirical replay ${when} · up to ${s.window_days} days of Binance history · ${Number(s.replay_trades || 0).toLocaleString()} simulated signals · ${s.positive_cells}/${s.calibrated_cells} calibrated cells positive after costs.`;
+    } catch {
+      // Keep the static hint if the calibration endpoint is unavailable.
+    }
+  }
+
+  async function loadResearchStatus() {
+    const status = $("#researchStatus");
+    if (!status) return;
+    try {
+      const result = await fetchJSON("/api/research?limit=100");
+      const rows = result.strategies || [];
+      if (!rows.length) return;
+      const latest = rows[0];
+      const approved = rows.filter((row) => row.approved).length;
+      const when = latest.ts ? timeAgo(latest.ts) : "recently";
+      status.textContent = `Last run ${when} · ${latest.window_days}-day window · ${approved} of ${rows.length} stored candidates passed the train/test gate. Results are gross R before fees, slippage and funding.`;
+    } catch {
+      // Keep the static hint if the research history is unavailable.
+    }
   }
 
   function renderAIStatus() {
@@ -1408,12 +1483,29 @@
     btn.disabled = true;
     $("#researchStatus").textContent = "Testing completed candles across BTC and GOLD (minimum 20 train/test trades per candidate)…";
     try {
-      const result = await fetchJSON("/api/research/run?window_days=30", { method: "POST" });
+      let result = await fetchJSON("/api/research/run?window_days=30&background=true", { method: "POST" });
+      const runId = result.id;
+      let misses = 0;
+      while (result.state === "running") {
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        try {
+          result = await fetchJSON("/api/research/status");
+          misses = 0;
+        } catch (err) {
+          if (!(err instanceof TypeError) || ++misses >= 8) throw err;
+          $("#researchStatus").textContent = "Reconnecting to the research run…";
+          continue;
+        }
+        if (result.id !== runId) throw new Error("Run status changed. Reopen Settings to see the saved results.");
+      }
+      if (result.state === "failed") throw new Error(result.error);
       const approved = (result.top || []).filter((row) => row.approved).length;
       $("#researchStatus").textContent = `${approved} strategies passed the 30-day train/test gate; ${result.tested} parameter combinations were tested. Results are gross R before fees, slippage, and funding.`;
       toast("Historical strategy research completed.", "success");
     } catch (err) {
-      $("#researchStatus").textContent = `Historical research failed: ${err.message}`;
+      $("#researchStatus").textContent = err instanceof TypeError
+        ? "Lost contact with AURUM. Reopen Settings when connected to check the last saved run."
+        : `Historical research failed: ${err.message}`;
       toast(err.message, "error");
     } finally {
       btn.disabled = false;
@@ -1804,6 +1896,7 @@
       S.gaugeLen = 180;
     }
     await fetchState();
+    loadEmpiricalBoard();
     connectWS();
     if (S.data?.delta?.configured) refreshDeltaAccount(false);
     if (S.data?.ready) loadChart(true);

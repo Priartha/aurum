@@ -12,7 +12,7 @@ load_dotenv(ENV_FILE)
 
 APP_NAME = "AURUM"
 APP_TAGLINE = "BTC · GOLD MARKET INTELLIGENCE"
-VERSION = "1.2.9"
+VERSION = "1.2.13"
 
 HOST = os.getenv("AURUM_HOST", "127.0.0.1")
 PORT = int(os.getenv("AURUM_PORT", "8000"))
@@ -58,10 +58,27 @@ TIMEFRAMES: dict[str, dict] = {
     "5m": {"seconds": 300, "label": "5 MIN", "weight": 0.20, "max_hold_h": 6, "valid_min": 12},
     "15m": {"seconds": 900, "label": "15 MIN", "weight": 0.35, "max_hold_h": 18, "valid_min": 30},
     "1h": {"seconds": 3600, "label": "1 HOUR", "weight": 0.45, "max_hold_h": 72, "valid_min": 120},
-    "4h": {"seconds": 14400, "label": "4 HOUR", "weight": 0.00, "max_hold_h": 240, "valid_min": 480},
+    "4h": {"seconds": 14400, "label": "4 HOUR", "weight": 0.00, "max_hold_h": 180, "valid_min": 480},
 }
-SCAN_TIMEFRAMES = ("5m", "15m", "1h")
+SCAN_TIMEFRAMES = ("5m", "15m", "1h", "4h")
 CHART_TIMEFRAMES = ("5m", "15m", "1h", "4h")
+
+# Execution model per timeframe, measured on real candles (see calibration.py).
+# Lower timeframes keep a tight stop because their signals are frequent; the
+# 4h trend model uses a wide stop and a 1R/3R target.
+MAX_COST_R = 0.25
+
+
+def minimum_stop(price: float, atr_distance: float, round_trip_bps: float) -> float:
+    return max(atr_distance, price * 0.0012, price * round_trip_bps / 10_000 / MAX_COST_R)
+
+
+RISK_MODEL: dict[str, dict[str, float]] = {
+    "5m": {"stop_atr": 1.0, "tp1_r": 1.0, "tp2_r": 2.0, "trail_atr": 1.4},
+    "15m": {"stop_atr": 1.5, "tp1_r": 1.0, "tp2_r": 2.0, "trail_atr": 1.4},
+    "1h": {"stop_atr": 2.0, "tp1_r": 1.0, "tp2_r": 2.0, "trail_atr": 1.4},
+    "4h": {"stop_atr": 2.0, "tp1_r": 1.0, "tp2_r": 3.0, "trail_atr": 2.0},
+}
 
 # ---------------------------------------------------------------------------
 # Runtime defaults (persisted overrides live in the settings table)

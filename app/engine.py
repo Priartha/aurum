@@ -14,6 +14,7 @@ from . import brain as brain_mod
 from . import broker as broker_mod
 from . import live_delta, research
 from . import config, db, exchange, indicators as ta, learning, macro as macro_mod, scanner, sessions
+from . import calibration
 
 
 class Engine:
@@ -46,7 +47,8 @@ class Engine:
         self._macro_task: asyncio.Task | None = None
         self._review_tasks: set[asyncio.Task] = set()
         self._cooldowns: dict[str, float] = {}
-        self.research_lock = asyncio.Lock()
+        self.research_task: asyncio.Task | None = None
+        self.research_status: dict[str, Any] = {"state": "idle"}
         self._trade_operation_lock = asyncio.Lock()
         self._kill_switch_active = False
         self._kill_switch_generation = 0
@@ -114,7 +116,7 @@ class Engine:
 
     async def stop(self) -> None:
         self._stop.set()
-        tasks = [t for t in [self._task, self._brief_task, self._macro_task, *self._review_tasks] if t]
+        tasks = [t for t in [self._task, self._brief_task, self._macro_task, self.research_task, *self._review_tasks] if t]
         for task in tasks:
             if task and not task.done():
                 task.cancel()
@@ -944,6 +946,15 @@ class Engine:
         await self.broadcast()
         return updated
 
+    async def research_job(self, window_days: int) -> dict[str, Any]:
+        try:
+            result = await self.run_historical_research(window_days)
+        except Exception as exc:
+            self.research_status.update(state="failed", error=str(exc))
+        else:
+            self.research_status.update(state="completed", **result)
+        return self.research_status
+
     async def run_historical_research(self, window_days: int = 30) -> dict[str, Any]:
         limit_by_tf = {"15m": window_days * 96, "1h": window_days * 24}
         candidates: list[dict[str, Any]] = []
@@ -1107,6 +1118,7 @@ class Engine:
             },
             "session": sessions.context(),
             "macro": self.macro.snapshot(),
+            "empirical": calibration.summary(),
             "correlation_1h": self.correlation_1h,
             "data_quality": self.data_quality,
             "exposure": exposure,

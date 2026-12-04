@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="AURUM — live Bitcoin and gold market intelligence, hit-and-run scanner, AI sentiment and self-learning paper execution.">
   <title>AURUM · BTC &amp; GOLD Market Intelligence</title>
-  <link rel="stylesheet" href="/styles.css?v=1.2.9">
+  <link rel="stylesheet" href="/styles.css?v=1.2.13">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230b0f14'/><path d='M32 10 52 50H12L32 10Z' fill='none' stroke='%23e8b44a' stroke-width='3'/><path d='M23 42 32 23l9 19' fill='none' stroke='%23e8b44a' stroke-width='3'/></svg>">
 </head>
 <body>
@@ -263,6 +263,7 @@
           </table>
         </div>
         <div class="scanner-foot" id="scannerFoot">Connecting to Binance and Delta Exchange…</div>
+        <div class="empirical-board" id="empiricalBoard" hidden></div>
       </section>
 
       <section class="bottom-grid">
@@ -346,6 +347,7 @@
     <div class="ai-status" id="aiStatus"></div>
     <div class="settings-note">AI keys are read from <code>.env</code> (Google Gemini with automatic Groq fallback). Without a key, AURUM runs its deterministic sentiment engine.</div>
     <div class="settings-note" id="researchStatus">Historical strategy research has not been run in this session.</div>
+    <div class="settings-note" id="calibrationStatus">Empirical calibration is not loaded. Run <code>tools/optimize.py</code> to replay real candles.</div>
     <div class="modal-actions">
       <button type="button" class="ghost-btn" id="runResearch">Run 30-day research</button>
       <button type="button" class="danger-btn" id="resetBtn">Reset paper account</button>
@@ -363,6 +365,6 @@
 </dialog>
 
 <script src="/vendor/lightweight-charts.js"></script>
-<script src="/app.js?v=1.2.9"></script>
+<script src="/app.js?v=1.2.13"></script>
 </body>
 </html>

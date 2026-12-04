@@ -4,7 +4,7 @@ import hashlib
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from . import config, learning, sessions
+from . import calibration, config, learning, sessions
 
 SETUP_LABELS = {
     "breakout": "Range Breakout",
@@ -39,7 +39,7 @@ def _fresh_breakout(ind: dict[str, Any]) -> bool:
     return bool(broke_up or broke_down)
 
 
-def _detect(analysis: dict[str, Any]) -> list[dict[str, Any]]:
+def _detect(analysis: dict[str, Any], timeframe: str | None = None) -> list[dict[str, Any]]:
     """Return raw setup candidates for one timeframe."""
     ind = analysis["indicators"]
     price = analysis["price"]
@@ -91,7 +91,17 @@ def _detect(analysis: dict[str, Any]) -> list[dict[str, Any]]:
                         "why": "Lost VWAP from above"})
 
     # 4) Trend pullback continuation
-    if ema20 and ema50:
+    ema200 = ind.get("ema200")
+    if timeframe == "4h" and ema20 and ema50 and ema200:
+        # Require a shallow pullback inside a fully stacked trend.
+        near_ema20 = abs(close - ema20) <= atr * 0.6
+        if ema20 > ema50 > ema200 and near_ema20 and 38 <= rsi <= 58:
+            out.append({"setup": "pullback", "side": "long", "base": 60,
+                        "why": "Shallow 4h pullback inside an established uptrend"})
+        if ema20 < ema50 < ema200 and near_ema20 and 42 <= rsi <= 62:
+            out.append({"setup": "pullback", "side": "short", "base": 60,
+                        "why": "Shallow 4h bounce inside an established downtrend"})
+    elif timeframe != "4h" and ema20 and ema50:
         near_ema20 = abs(close - ema20) <= atr * 1.15
         if (analysis["trend_score"] >= 22 and 36 <= rsi <= 58 and close >= ema50 * 0.999
                 and near_ema20 and (close >= candle_open or "hammer" in patterns)):
@@ -195,8 +205,13 @@ def build_opportunities(
         other_scores = [a["score"] for k, a in analyses.items() if k != tf and k in config.SCAN_TIMEFRAMES]
         multi = sum(other_scores) / len(other_scores) if other_scores else 0.0
         hold_h = float(config.TIMEFRAMES[tf]["max_hold_h"])
+        model = config.RISK_MODEL.get(tf) or {}
+        stop_atr = float(model.get("stop_atr", 1.0))
+        tp1_r = float(model.get("tp1_r", 1.0))
+        tp2_r = float(model.get("tp2_r", 2.0))
+        trail_atr = float(model.get("trail_atr", 1.4))
 
-        for cand in _detect(analysis):
+        for cand in _detect(analysis, tf):
             setup = cand["setup"]
             side = cand["side"]
             direction = 1 if side == "long" else -1
@@ -204,6 +219,7 @@ def build_opportunities(
             stats = strategies.get(key) or {}
             trades_n = int(stats.get("trades", 0) or 0)
             weight = learning.weight_for(strategies, key)
+            cal_row = calibration.cell(symbol_key, tf, setup, side)
             if trades_n:
                 win_rate = float(stats.get("win_rate") or (int(stats.get("wins", 0)) / trades_n * 100))
             else:
@@ -232,28 +248,30 @@ def build_opportunities(
             score += learning.regime_adjustment(regime_perf, symbol_key, analysis["regime"])
             score += learning.session_adjustment(session_perf, symbol_key, session["session"])
             score += sessions.score_adjustment(session, symbol_key, setup)
+            score += calibration.score_adjustment(cal_row)
             score -= clamp((spread_bps - 3.0) * 0.5, 0, 8)
             score = clamp(score, 5, 96)
 
             # Trade plan ---------------------------------------------------
-            spread_buffer = spread_bps / 10_000 * price * 1.5
-            buffer = max(atr * 1.0, price * 0.0012, spread_buffer)
+            plan_spread = max(spread_bps, 1.0 if symbol_key == "BTC" else 2.0)
+            round_trip_bps = 2 * fee_bps + 2 * slip_bps + plan_spread
+            buffer = config.minimum_stop(price, atr * stop_atr, round_trip_bps)
             if side == "long":
                 stop = price - buffer
                 swing = analysis["levels"].get("support")
                 if swing and swing < price and (price - swing) < buffer * 1.6:
                     stop = min(stop, swing - atr * 0.12)
                 risk_per_unit = max(price - stop, price * 0.0005)
-                tp1 = price + risk_per_unit * (0.9 if setup == "range_fade" else 1.0)
-                tp2 = price + risk_per_unit * (1.5 if setup == "range_fade" else 2.0)
+                tp1 = price + risk_per_unit * (0.9 if setup == "range_fade" else tp1_r)
+                tp2 = price + risk_per_unit * (1.5 if setup == "range_fade" else tp2_r)
             else:
                 stop = price + buffer
                 swing = analysis["levels"].get("resistance")
                 if swing and swing > price and (swing - price) < buffer * 1.6:
                     stop = max(stop, swing + atr * 0.12)
                 risk_per_unit = max(stop - price, price * 0.0005)
-                tp1 = price - risk_per_unit * (0.9 if setup == "range_fade" else 1.0)
-                tp2 = price - risk_per_unit * (1.5 if setup == "range_fade" else 2.0)
+                tp1 = price - risk_per_unit * (0.9 if setup == "range_fade" else tp1_r)
+                tp2 = price - risk_per_unit * (1.5 if setup == "range_fade" else tp2_r)
 
             # Volatility / liquidity / data-quality sizing.
             size_mult = sessions.size_multiplier(session, symbol_key, atr_pctile)
@@ -263,6 +281,7 @@ def build_opportunities(
                 size_mult *= 0.7
             if dq_score < 70:
                 size_mult *= 0.8
+            size_mult *= calibration.size_multiplier(cal_row)
             size_mult = clamp(size_mult, 0.3, 1.1)
 
             risk_usd = equity * risk_pct / 100.0 * size_mult
@@ -281,11 +300,18 @@ def build_opportunities(
             win_prob = clamp(0.30 + score / 100 * 0.38 + (win_rate / 100 - 0.5) * 0.18, 0.35, 0.72)
             ev_r, cost_r, funding_drag_r, ev_r_net = expectancy(
                 price, stop, tp1, tp2, direction, win_prob,
-                2 * fee_bps + 2 * slip_bps + spread_bps,
+                round_trip_bps,
                 funding * hold_h / funding_interval,
             )
+            ev_r_net = calibration.blend_net_expectancy(cal_row, ev_r_net)
 
             blockers: list[str] = []
+            if cost_r > config.MAX_COST_R + 1e-8:
+                blockers.append("execution cost")
+            if tf == "4h":
+                evidence = calibration.load().get("validation", {}).get(f"{symbol_key}|{tf}|{setup}|{side}", {})
+                if setup != "pullback" or not evidence.get("qualified"):
+                    blockers.append("4h validation")
             if score < min_score:
                 blockers.append("score")
             if ev_r_net < 0.05:
@@ -296,6 +322,8 @@ def build_opportunities(
                 blockers.append("depth")
             if not dq_ok:
                 blockers.append("data quality")
+            if calibration.blocks(cal_row):
+                blockers.append("empirical edge")
             if symbol_key == "GOLD" and not session.get("cme_gold_open") and score < min_score + 6:
                 blockers.append("COMEX closed")
             if symbol_key == "GOLD" and macro_score is not None:
@@ -314,19 +342,29 @@ def build_opportunities(
             valid_min = int(config.TIMEFRAMES[tf]["valid_min"])
 
             funding_label = (
-                f"funding cost {funding_drag_r:.2f}R" if funding_drag_r > 0
-                else f"funding credit {-funding_drag_r:.2f}R" if funding_drag_r < 0
-                else "no funding drag"
+                "funding negligible" if abs(funding_drag_r) < 0.005
+                else f"funding cost {funding_drag_r:.2f}R" if funding_drag_r > 0
+                else f"funding credit {-funding_drag_r:.2f}R"
             )
             reasons = [
                 cand["why"],
                 f"{tf} trend {analysis['trend_score']:+.0f} · flow {analysis['flow_score']:+.0f} · ADX {adx:.0f}",
                 f"Volume {vol_z:+.1f}σ · RSI {rsi:.0f} · {analysis['regime'].replace('_', ' ')}",
                 f"{session['session_label']} · {session['liquidity']} liquidity",
-                f"Net EV {ev_r_net:+.2f}R after costs (fees/slippage/spread {cost_r:.2f}R, {funding_label})",
+                f"Net EV {ev_r_net:+.2f}R after costs (fees/slippage/spread {cost_r:.2f}R, {funding_label})"
+                + (" · empirical blend" if cal_row else ""),
             ]
             if funding_pctile is not None:
                 reasons.append(f"Funding {funding_pctile:.0f}th percentile · {funding_interval:.0f}h interval")
+            if cal_row:
+                table = calibration.load()
+                window = table.get("windows", {}).get(tf, table.get("window_days"))
+                reasons.append(
+                    f"Empirical {window or 'historical'}-day replay: {int(cal_row.get('n') or 0)} trades, "
+                    f"{float(cal_row.get('win_rate') or 0):.0f}% win, "
+                    f"{float(cal_row.get('net_expectancy_r') or 0):+.2f}R net "
+                    f"(edge low {float(cal_row.get('edge_low_r') or 0):+.2f}R)"
+                )
             if macro_score is not None and symbol_key == "GOLD":
                 reasons.append(f"Gold macro {macro_score:+.0f}/100")
             if premium_bps is not None:
@@ -366,6 +404,7 @@ def build_opportunities(
                     "tp1": _tick(tp1),
                     "tp2": _tick(tp2),
                     "rr": rr,
+                    "trail_atr_mult": trail_atr,
                     "qty": qty,
                     "risk_usd": risk_usd,
                     "notional": notional,
@@ -395,7 +434,7 @@ def build_opportunities(
                     "macro_score": macro_score,
                     "paxg_premium_bps": premium_bps,
                     "basis_bps": market.get("basis_bps"),
-                    "reasons": reasons[:8],
+                    "reasons": reasons[:10],
                     "warnings": warnings[:5],
                     "blockers": blockers,
                     "actionable": bool(actionable),

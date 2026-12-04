@@ -147,6 +147,10 @@ class PaperBroker:
                 risk_per_unit = abs(entry - stop)
                 if risk_per_unit <= 0:
                     raise BrokerError("Zero stop distance")
+                spread_floor = 1.0 if symbol == "BTC" else 2.0
+                cost_fraction = (2 * fee_bps + max(spread_bps, spread_floor)) / 10_000 + 2 * slip
+                if entry * cost_fraction / risk_per_unit > config.MAX_COST_R + 1e-8:
+                    raise BrokerError("Current fill exceeds the execution cost cap")
 
                 risk_usd = prospective_risk
                 qty = risk_usd / risk_per_unit
@@ -450,14 +454,17 @@ class PaperBroker:
                         closed.append(self._close_portion(current, tp2, remaining, "tp2 target", final=True))
                         continue
 
-                    # ATR trailing stop after TP1.
+                    # ATR trailing stop after TP1, using the timeframe's model.
+                    trail_mult = float(
+                        (config.RISK_MODEL.get(tf) or {}).get("trail_atr", 1.4)
+                    )
                     if tp1_hit and remaining > 0:
                         if direction > 0:
-                            trail = peak - atr * 1.4
+                            trail = peak - atr * trail_mult
                             if trail > stop:
                                 stop = trail
                         else:
-                            trail = trough + atr * 1.4
+                            trail = trough + atr * trail_mult
                             if trail < stop:
                                 stop = trail
                         if abs(stop - float(current["stop"])) > 1e-9:
