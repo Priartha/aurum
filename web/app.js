@@ -45,6 +45,7 @@
     deltaAccountError: null,
     gaugeLen: 0,
     lastStateFetch: 0,
+    statePending: false,
   };
 
   // -------------------------------------------------------------------------
@@ -164,13 +165,13 @@
   // state ingestion
   // -------------------------------------------------------------------------
   function applyState(data) {
-    if (!data) return;
+    if (!data || Date.parse(data.server_time) < Date.parse(S.data?.server_time)) return;
     S.data = data;
     S.lastStateFetch = Date.now();
     renderTop();
     renderTape();
-    renderContext();
     renderMarketCards();
+    renderContext();
     renderBrief();
     renderRisk();
     renderDeltaStatus();
@@ -184,17 +185,24 @@
     renderFeed();
     updateChartHeader();
     updatePlanLines();
-    if (S.chartReady && !S.chartData && !S.chartLoading && data.ready) loadChart(true);
+    if (S.chartReady && !S.chartData && !S.chartLoading) loadChart(true);
   }
 
   async function fetchState() {
+    if (S.statePending) return;
+    S.statePending = true;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
     try {
-      const data = await fetchJSON("/api/state");
+      const data = await fetchJSON("/api/state", {signal: controller.signal});
       applyState(data);
       return data;
     } catch (err) {
-      setFeedChip("warn", "OFFLINE");
-      return null;
+      console.warn("Dashboard state update failed", err.message);
+      renderFeed();
+    } finally {
+      clearTimeout(timeout);
+      S.statePending = false;
     }
   }
 
@@ -865,15 +873,29 @@
   }
 
   function renderFeed() {
-    if (!S.data) return;
-    if (!S.wsConnected) {
-      setFeedChip("warn", "RECONNECTING");
+    if (!S.data) {
+      setFeedChip("warn", "CONNECTING");
       return;
     }
-    const status = S.data.health?.status || "offline";
-    if (status === "live") setFeedChip("live", "LIVE FEED");
-    else if (status === "degraded") setFeedChip("warn", "DEGRADED");
-    else setFeedChip("off", "OFFLINE");
+    // Use server time for quote age even when the viewer's clock differs.
+    const now = Date.parse(S.data.server_time) + Date.now() - S.lastStateFetch;
+    let freshCount = 0;
+    for (const symbol of ["BTC", "GOLD"]) {
+      const market = S.data.markets?.[symbol];
+      const timestamp = Date.parse(market?.ts);
+      const fresh = market?.price > 0 && market.price_fresh && now - timestamp <= 60000;
+      const label = $("#quote-" + symbol);
+      if (Number.isFinite(timestamp)) {
+        label.textContent = (fresh ? "" : "Stale · ") + new Date(timestamp).toISOString().slice(11, 19) + " UTC";
+      } else {
+        label.textContent = "Awaiting quote";
+      }
+      label.parentElement.classList.toggle("fresh", Boolean(fresh));
+      if (fresh) freshCount++;
+    }
+    if (!freshCount) setFeedChip("warn", S.data.updated_at ? "STALE QUOTES" : "AWAITING QUOTES");
+    else if (freshCount < 2 || S.data.health?.status === "degraded") setFeedChip("warn", "DEGRADED");
+    else setFeedChip("live", S.wsConnected ? "LIVE FEED" : "LIVE · POLLING");
   }
 
   function connectWS() {
@@ -890,20 +912,19 @@
     ws.onopen = () => {
       S.wsConnected = true;
       S.wsRetry = 1500;
-      setFeedChip("live", "LIVE FEED");
-      fetchState();
+      renderFeed();
     };
     ws.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data);
         if (msg.type === "state" && msg.data) applyState(msg.data);
-      } catch (_) {
-        /* ignore malformed frames */
+      } catch (err) {
+        console.warn("Dashboard stream update failed", err.message);
       }
     };
     ws.onclose = () => {
       S.wsConnected = false;
-      setFeedChip("warn", "RECONNECTING");
+      renderFeed();
       scheduleReconnect();
     };
     ws.onerror = () => {
@@ -1943,12 +1964,13 @@
     }, 1000);
     clearInterval(S.pollTimer);
     S.pollTimer = setInterval(() => {
-      if (!S.wsConnected) fetchState();
+      renderFeed();
+      if (!S.wsConnected || Date.now() - S.lastStateFetch >= 18000) fetchState();
     }, 12000);
     clearInterval(S.chartTimer);
     S.chartTimer = setInterval(() => {
-      if (document.visibilityState === "visible" && S.chartReady) loadChart(false);
-    }, 45000);
+      if (document.visibilityState === "visible" && S.chartReady && !S.chartLoading) loadChart(false);
+    }, 6000);
     clearInterval(S.deltaAccountTimer);
     S.deltaAccountTimer = setInterval(() => {
       if (document.visibilityState === "visible" && S.data?.delta?.configured) {
@@ -1962,24 +1984,22 @@
 
   async function init() {
     bindEvents();
-    initCharts();
     startTimers();
+    try {
+      initCharts();
+    } catch (err) {
+      $("#priceChart").textContent = "Chart unavailable in this browser.";
+      console.warn("Chart initialization failed", err.message);
+    }
     try {
       S.gaugeLen = $("#gaugeFill")?.getTotalLength?.() || 180;
     } catch (_) {
       S.gaugeLen = 180;
     }
+    connectWS();
     await fetchState();
     loadEmpiricalBoard();
-    connectWS();
     if (S.data?.delta?.configured) refreshDeltaAccount(false);
-    if (S.data?.ready) loadChart(true);
-    else {
-      setTimeout(async () => {
-        const d = await fetchState();
-        if (d?.ready) loadChart(true);
-      }, 3500);
-    }
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

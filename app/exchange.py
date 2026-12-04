@@ -79,6 +79,7 @@ class ExchangeHub:
             "binance": {"ok": False, "last_ok": None, "last_error": None, "latency_ms": None, "calls": 0},
             "delta": {"ok": False, "last_ok": None, "last_error": None, "latency_ms": None, "calls": 0},
         }
+        self._chart_locks: dict[tuple[str, str], asyncio.Lock] = {}
         self._cache: dict[str, tuple[float, Any]] = {}
 
     async def close(self) -> None:
@@ -625,21 +626,32 @@ class ExchangeHub:
             "latency_ms": round((time.perf_counter() - started) * 1000, 1),
         }
 
-    async def candles(self, symbol_key: str, timeframe: str, limit: int = 400) -> tuple[list[dict[str, Any]], str]:
+    async def chart_candles(self, symbol: str, timeframe: str, limit: int) -> tuple[list[dict[str, Any]], str]:
+        # Share one short-lived exchange response across viewers and request sizes.
+        lock = self._chart_locks.setdefault((symbol, timeframe), asyncio.Lock())
+        async with lock:
+            rows, source = await self._cached(
+                f"chart:{symbol}:{timeframe}", 4,
+                lambda: self.candles(symbol, timeframe, 500, include_open=True),
+            )
+        return rows[-limit:], source
+
+    async def candles(self, symbol_key: str, timeframe: str, limit: int = 400, *,
+                      include_open: bool = False) -> tuple[list[dict[str, Any]], str]:
         meta = config.SYMBOLS[symbol_key]
         interval = config.TIMEFRAMES[timeframe]["seconds"]
 
-        def closed_only(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        def available_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             now = int(time.time())
-            return [row for row in rows if int(row["t"]) + interval <= now]
+            return [row for row in rows if int(row["t"]) + (0 if include_open else interval) <= now]
 
         try:
-            candles = closed_only(await self.binance_klines(meta["binance"], timeframe, limit + 1))
+            candles = available_rows(await self.binance_klines(meta["binance"], timeframe, limit + 1))
             if len(candles) >= 50:
                 return candles[-limit:], "binance"
         except Exception:
             pass
-        candles = closed_only(await self.delta_candles(meta["delta"], timeframe, limit))
+        candles = available_rows(await self.delta_candles(meta["delta"], timeframe, limit))
         if len(candles) < 20:
             raise ExchangeError("insufficient candle data")
         return candles[-limit:], "delta"

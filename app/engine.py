@@ -369,21 +369,11 @@ class Engine:
             (self.markets.get("GOLD") or {}).get("price"),
         )
 
-    async def get_candles(self, symbol: str, timeframe: str, limit: int = 320) -> tuple[list[dict[str, Any]], str]:
-        cached = (self.candles.get(symbol) or {}).get(timeframe)
-        if cached and len(cached) >= limit and time.time() - self.last_scan_ts < 30:
-            return cached[-limit:], self.candle_source.get(symbol, {}).get(timeframe, "cache")
-        candles, source = await self.hub.candles(symbol, timeframe, max(limit, 320))
-        if timeframe in config.SCAN_TIMEFRAMES:
-            self.candles.setdefault(symbol, {})[timeframe] = candles
-            self.candle_source.setdefault(symbol, {})[timeframe] = source
-        return candles[-limit:], source
-
     # ------------------------------------------------------------------
     # Chart payload
     # ------------------------------------------------------------------
     async def chart(self, symbol: str, timeframe: str, limit: int = 320) -> dict[str, Any]:
-        candles, source = await self.get_candles(symbol, timeframe, limit)
+        candles, source = await self.hub.chart_candles(symbol, timeframe, limit)
         if len(candles) < 30:
             raise ValueError("not enough candles")
         close = np.array([c["c"] for c in candles], dtype=float)

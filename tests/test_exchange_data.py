@@ -95,6 +95,14 @@ class ExchangeDataTests(unittest.TestCase):
             try:
                 candles, source = await hub.candles("BTC", "15m", 100)
                 self.assertEqual(source, "binance")
+                charts = await asyncio.gather(
+                    hub.chart_candles("BTC", "15m", 80),
+                    hub.chart_candles("BTC", "15m", 100),
+                )
+                for bars, venue in charts:
+                    self.assertEqual(venue, "binance")
+                    self.assertEqual(bars[-1], incomplete)
+                self.assertEqual(hub.binance_klines.await_count, 2)
                 return candles
             finally:
                 await hub.close()
