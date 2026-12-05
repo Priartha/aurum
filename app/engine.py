@@ -14,7 +14,7 @@ from . import brain as brain_mod
 from . import broker as broker_mod
 from . import auth, live_delta, research
 from . import config, db, exchange, indicators as ta, learning, macro as macro_mod, scanner, sessions
-from . import calibration
+from . import calibration, paper_brain
 
 
 class Engine:
@@ -480,7 +480,13 @@ class Engine:
         now = time.time()
 
         reasons = []
-        for opp in self.opportunities:
+        histories = db.get_strategies()
+
+        def priority(opp: dict) -> tuple[bool, bool, float, float]:
+            edge = paper_brain.entry_edge(float(opp.get("ev_r_net") or 0), histories.get(opp["strategy"], {}))
+            return bool(opp.get("actionable")), bool(opp.get("paper_trial")), edge, opp["score"]
+
+        for opp in sorted(self.opportunities, key=priority, reverse=True):
             if not (opp.get("actionable") or opp.get("paper_trial")) or opp["score"] < min_score:
                 blockers = opp.get("blockers") or ["score"]
                 reasons.extend(blockers)
@@ -526,12 +532,23 @@ class Engine:
                     if current_settings.get("execution_mode") != "paper":
                         return
                     plan = self.execution_plan(opp, paper=True)
+                    history = histories.get(opp["strategy"], {})
+                    net = min(plan["ev_r_net"], opp.get("ev_r_net", plan["ev_r_net"]))
+                    edge = paper_brain.entry_edge(net, history)
+                    samples = history.get("trades", 0)
+                    if not math.isfinite(edge) or edge < 0.05:
+                        reasons.append(f"{opp['symbol']} learned expectancy {edge:+.2f}R is below +0.05R")
+                        continue
+                    decision = (f"{opp['symbol']} {opp['side']} on {opp['timeframe']}: "
+                                f"estimated {net:+.2f}R after costs, adjusted to {edge:+.2f}R "
+                                f"using {samples} closed strategy trades")
+                    plan["features"] = {**(plan.get("features") or {}), "brain_entry": decision}
                     trade = await self.broker.open_trade(plan, source="paper_trial" if opp.get("paper_trial") else "auto")
                 self._cooldowns[opp["symbol"]] = now
                 order = trade.get("order") or {}
                 self._last_auto_trade = str(trade.get("id") or order.get("id") or opp["id"])
                 self._last_auto_error = None
-                self._auto_status = f"Opened {opp['symbol']} paper trade"
+                self._auto_status = "Opened " + decision
                 await self.broadcast()
                 return
             except broker_mod.BrokerError as exc:

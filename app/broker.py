@@ -6,7 +6,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
-from . import config, db, learning
+from . import config, db, learning, paper_brain
 
 
 def clamp(value: float, low: float, high: float) -> float:
@@ -26,6 +26,7 @@ class PaperBroker:
 
     def __init__(self) -> None:
         self.lock = asyncio.Lock()
+        self.position_decisions: dict[str, str] = {}
 
     # ------------------------------------------------------------------
     # Helpers
@@ -399,6 +400,7 @@ class PaperBroker:
         self._last_markets = markets
         closed: list[dict[str, Any]] = []
         async with self.lock:
+            self.position_decisions.clear()
             with db.transaction():
                 positions = db.get_open_trades()
                 if not positions:
@@ -485,6 +487,27 @@ class PaperBroker:
                         closed.append(self._close_portion(current, exit_price, remaining, "time stop", final=True))
                         continue
 
+                    if not settings.get("auto_trade") or settings.get("execution_mode") != "paper":
+                        continue
+                    if not paper_brain.manages(pos):
+                        continue
+                    bid, ask = market.get("bid"), market.get("ask")
+                    if not bid or not ask or not 0 < bid <= ask:
+                        self.position_decisions[pos["id"]] = "Hold · waiting for an executable quote"
+                        continue
+                    quote = bid if direction > 0 else ask
+                    action, reason = paper_brain.position_action(
+                        current, quote, analyses.get(pos["symbol"]) or {}, time.time()
+                    )
+                    self.position_decisions[pos["id"]] = f"{action.title()} · {reason}"
+                    if action == "protect":
+                        db.update_trade(pos["id"], stop=float(current["entry"]))
+                        db.add_event("info", "paper_brain", f"{pos['symbol']} stop moved to entry: {reason}")
+                    elif action == "exit":
+                        exit_price = quote * (1 - direction * slip)
+                        closed.append(self._close_portion(current, exit_price, remaining,
+                                                          f"Paper brain exit: {reason}", final=True))
+
                 return closed
 
     # ------------------------------------------------------------------
@@ -536,6 +559,7 @@ class PaperBroker:
                     "session": pos.get("session"),
                     "age_min": round(age_min, 0),
                     "source": pos.get("source"),
+                    "brain_decision": self.position_decisions.get(pos["id"]),
                     "notional": round(price * qty, 2),
                     "risk_usd": round(risk_usd, 2),
                     "mfe_r": pos.get("mfe_r"),

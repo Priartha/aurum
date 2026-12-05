@@ -116,6 +116,10 @@ In paper mode, a four-hour setup that clears every check above and has no four-h
 
 Position size is scaled down in low-liquidity sessions, weekends, closed COMEX hours, high ATR percentile and thin books. The trade plan uses the larger of 1×ATR, 12 bps of price, and 1.5× spread as the stop buffer, adjusted to the nearest swing. TP1 = 1R (bank half), TP2 = 2R (runner). Range fades use 0.9R/1.5R.
 
+The **Paper trading brain** runs on the server using exchange quotes and closed candles. It ranks eligible setups by estimated return after costs within each validation tier. It blends the estimate with the strategy's average realized return, weighting the paper history by at most 50%. It checks the live quote again before opening and records its decision in the journal.
+
+While autopilot is enabled, the brain reassesses its automatic positions on two timeframes. It can move the stop to the entry price after a gain of at least 0.75R when the entry signal weakens. It can exit at the simulated executable quote when both timeframes strongly oppose the position. Existing stops, targets, and time exits continue to operate when autopilot is off. The risk desk shows entry decisions and the position cards show management decisions. No external AI key is required for these decisions.
+
 ### 3. Self-learning loop
 
 Every closed trade updates:

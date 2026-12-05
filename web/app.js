@@ -459,6 +459,7 @@
 
     const toggle = $("#autoToggle");
     if (document.activeElement !== toggle) toggle.checked = Boolean(s.auto_trade);
+    $("#paperBrainStatus").textContent = S.data.auto?.status || "Waiting for the first scan";
     $("#paperPosCount").textContent = String((S.data.positions || []).filter((position) => position.source !== "delta_live").length);
     const positions = S.data.positions || [];
     const deployed = positions.reduce((sum, p) => sum + Number(p.risk_usd || 0), 0);
@@ -635,6 +636,7 @@
             ? `<span>TP2 <b>${fmtPrice(p.tp2)}</b></span><span>PROTECTION <b class="${protection === "protected" ? "positive" : "negative"}">${esc(protection)}</b></span>`
             : `<span>TP1 <b>${fmtPrice(p.tp1)}</b>${p.tp1_hit ? " ✓" : ""}</span><span>TP2 <b>${fmtPrice(p.tp2)}</b></span>`}</div>
           <div class="pos-meta"><span>FUNDING <b class="${dirClass(p.funding)}">${money(p.funding, true)}</b></span><span>SIZE <b>${Number(p.size_mult || 1).toFixed(2)}×</b></span><span>${esc(p.session || "—")} · ${esc(p.regime || "")}</span></div>
+          ${p.brain_decision ? `<div class="risk-note">${esc(p.brain_decision)}</div>` : ""}
           <div class="pos-foot"><span>${esc(p.strategy || "setup")} · ${esc(p.timeframe || (isLive ? "Delta Exchange" : ""))} · ${Number(p.age_min || 0).toFixed(0)}m</span><button class="close-btn" data-close-trade="${esc(p.id)}">${isLive ? "Close on Delta" : "Close"}</button></div>
         </div>`;
       }).join(""));
@@ -845,10 +847,14 @@
         const open = t.status === "open";
         const pnl = Number(t.pnl || 0);
         const cls = open ? "flat" : dirClass(pnl);
+        let entryDecision;
+        try { entryDecision = JSON.parse(t.features || "{}")?.brain_entry; } catch {}
         const lesson = t.lesson ? `<div class="trade-lesson">${esc(t.lesson)}</div>` : "";
         return `<div class="trade-row">
           <div class="trade-row-main"><span class="side-pill ${t.side}">${String(t.side).toUpperCase()}</span><strong>${esc(t.symbol)}</strong><span>${esc(t.strategy || "")} · ${esc(t.timeframe || "")}${t.source === "paper_trial" ? " · Paper trial" : ""}${t.session ? ` · ${esc(t.session)}` : ""}</span></div>
           <div class="trade-row-side ${cls}">${open ? "OPEN" : money(pnl, true)}<span>${open ? `${Number(t.qty).toFixed(4)} qty` : `${Number(t.r || 0).toFixed(2)}R${Number(t.funding || 0) ? ` · funding ${money(t.funding, true)}` : ""}`}</span></div>
+          ${entryDecision ? `<div class="trade-lesson">Entry · ${esc(entryDecision)}</div>` : ""}
+          ${!open && entryDecision ? `<div class="trade-lesson">Exit · ${esc(t.reason)}</div>` : ""}
           ${lesson}
         </div>`;
       })

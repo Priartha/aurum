@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 
-from app import config, db, scanner, sessions
+from app import config, db, paper_brain, scanner, sessions
 from app.broker import BrokerError, PaperBroker
 from app.engine import Engine
 from app.live_delta import LiveDeltaBroker, LiveDeltaError
@@ -63,7 +63,45 @@ class PaperLedgerTests(unittest.IsolatedAsyncioTestCase):
             await engine.maybe_auto_trade()
         trade, = db.get_open_trades()
         self.assertEqual((trade["signal_id"], trade["source"]), ("signal-a", "paper_trial"))
+        self.assertIn("brain_entry", trade["features"])
         self.assertLess(db.get_account()["equity"], 10000)
+
+    def test_entry_expectancy_learns_from_closed_strategy_outcomes(self):
+        self.assertEqual(paper_brain.entry_edge(.12, {}), .12)
+        self.assertLess(paper_brain.entry_edge(.12, {"trades": 20, "sum_r": -10}), .05)
+
+    async def test_brain_protects_then_exits_on_confirmed_reversal(self):
+        db.set_settings({"auto_trade": True, "execution_mode": "paper"})
+        trade = await self.broker.open_trade(self.plan, source="auto")
+        now = int(time.time())
+        opened = datetime.fromtimestamp(now - 3700, timezone.utc).isoformat()
+        db.update_trade(trade["id"], opened_at=opened)
+        frames = {"BTC": {"15m": {"candle_time": now - 901, "score": -25},
+                          "1h": {"candle_time": now - 3601, "score": 10}}}
+        markets = {"BTC": {"price": 104.2, "bid": 104.19, "ask": 104.21}}
+        self.assertEqual(await self.broker.mark(markets, frames), [])
+        self.assertEqual(db.get_trade(trade["id"])["stop"], trade["entry"])
+        frames["BTC"]["15m"]["score"] = frames["BTC"]["1h"]["score"] = -45
+        db.set_settings({"auto_trade": False})
+        self.assertEqual(await self.broker.mark(markets, frames), [])
+        db.set_settings({"auto_trade": True})
+        closed, = await self.broker.mark(markets, frames)
+        self.assertIn("Paper brain exit", closed["reason"])
+        self.assertEqual(closed["status"], "closed")
+        self.assertEqual(db.get_strategies()[self.plan["strategy"]]["trades"], 1)
+
+    async def test_brain_leaves_manual_positions_and_stale_signals_alone(self):
+        db.set_settings({"auto_trade": True, "execution_mode": "paper"})
+        trade = await self.broker.open_trade(self.plan, source="manual")
+        now = int(time.time())
+        opened = datetime.fromtimestamp(now - 7200, timezone.utc).isoformat()
+        db.update_trade(trade["id"], opened_at=opened)
+        frames = {"15m": {"candle_time": now - 901, "score": -80},
+                  "1h": {"candle_time": now - 3601, "score": -80}}
+        self.assertEqual(await self.broker.mark({"BTC": {"price": 101, "bid": 100.9, "ask": 101.1}},
+                                                {"BTC": frames}), [])
+        frames["15m"]["candle_time"] -= 7200
+        self.assertEqual(paper_brain.position_action(db.get_trade(trade["id"]), 101, frames, now)[0], "hold")
 
     async def test_partial_exit_and_replay_reconcile_to_the_ledger(self):
         trade = await self.broker.open_trade(self.plan)
