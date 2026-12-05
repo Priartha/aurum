@@ -255,7 +255,7 @@ class ScannerIntegrationTests(unittest.TestCase):
             },
         }
 
-    def build(self):
+    def build(self, timeframe="15m"):
         from app import scanner
 
         market = {
@@ -277,8 +277,20 @@ class ScannerIntegrationTests(unittest.TestCase):
             "min_depth_usd": 20_000,
         }
         return scanner.build_opportunities(
-            "BTC", {"15m": self.analysis()}, market, settings, {}, {}, {}
+            "BTC", {timeframe: self.analysis()}, market, settings, {}, {}, {}
         )
+
+    def test_missing_four_hour_validation_is_paper_only(self):
+        with patch.object(calibration, "load", return_value=self.payload()):
+            trial = self.build("4h")[0]
+        self.assertEqual(trial["blockers"], ["4h validation"])
+        self.assertTrue(trial["paper_trial"])
+        self.assertFalse(trial["actionable"])
+        key = f"BTC|4h|{trial['setup']}|{trial['side']}"
+        with patch.object(calibration, "load", return_value={
+                **self.payload(), "validation": {key: {"qualified": False}}}):
+            rows = self.build("4h")
+        self.assertFalse(any(row["paper_trial"] and row["setup"] == trial["setup"] for row in rows))
 
     def test_empirical_veto_marks_the_row_and_explains_it(self):
         cells = {"BTC|15m|*|*": self.cell(n=200, net_expectancy_r=-0.6, edge_low_r=-0.6)}

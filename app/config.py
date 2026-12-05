@@ -11,7 +11,7 @@ load_dotenv(ENV_FILE)
 
 APP_NAME = "AURUM"
 APP_TAGLINE = "BTC · GOLD MARKET INTELLIGENCE"
-VERSION = "1.2.15"
+VERSION = "1.2.16"
 
 HOST = os.getenv("AURUM_HOST", "127.0.0.1")
 PORT = int(os.getenv("AURUM_PORT", "8000"))

@@ -37,6 +37,34 @@ class PaperLedgerTests(unittest.IsolatedAsyncioTestCase):
         with db.engine_owner():
             self.assertEqual(db.get_account()["equity"], 10000)
 
+    async def test_autopilot_can_fill_a_paper_trial_after_rejecting_the_first_candidate(self):
+        engine = Engine.__new__(Engine)
+        stamp = datetime.now(timezone.utc)
+        trial = {**self.plan, "timeframe": "4h", "setup": "breakout", "actionable": False,
+                 "paper_trial": True, "blockers": ["4h validation"], "win_prob": 70,
+                 "valid_until": (stamp + timedelta(minutes=5)).isoformat()}
+        engine.broker = self.broker
+        engine.opportunities = [{**trial, "id": "stale", "symbol": "GOLD"}, trial]
+        engine._kill_switch_active = False
+        engine._trade_operation_lock = asyncio.Lock()
+        engine._cooldowns = {}
+        engine.composites = {}
+        engine.markets = {"BTC": {"price": 100, "bid": 99.995, "ask": 100.005, "depth_usd": 900000,
+                                  "data_quality": {"score": 90}, "ts": stamp.isoformat()}}
+        engine.ready, engine.ready_at, engine.last_scan_ts = True, 0, time.time()
+        engine.broadcast = AsyncMock()
+        with self.assertRaisesRegex(BrokerError, "not actionable"):
+            engine.execution_plan(trial)
+        with self.assertRaisesRegex(BrokerError, "not actionable"):
+            engine.execution_plan({**trial, "blockers": ["net EV", "4h validation"]}, paper=True)
+        db.set_settings({"auto_trade": True, "execution_mode": "paper"})
+        with patch("app.engine.calibration.cell", return_value=None):
+            await engine.maybe_auto_trade()
+            await engine.maybe_auto_trade()
+        trade, = db.get_open_trades()
+        self.assertEqual((trade["signal_id"], trade["source"]), ("signal-a", "paper_trial"))
+        self.assertLess(db.get_account()["equity"], 10000)
+
     async def test_partial_exit_and_replay_reconcile_to_the_ledger(self):
         trade = await self.broker.open_trade(self.plan)
         self.assertLess(db.get_account()["equity"], 10000)

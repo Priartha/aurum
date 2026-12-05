@@ -112,6 +112,8 @@ Before a setup is actionable the scanner requires:
 - data quality ≥ 55;
 - for gold, COMEX must be open unless the setup is strong enough to justify the thin session.
 
+In paper mode, a four-hour setup that clears every check above and has no four-hour validation result can open as a **Paper trial**. A failed validation still blocks it. The scanner shows why autopilot is waiting, and the trade journal labels trial fills. Live Delta orders require the full validation rules and manual confirmation.
+
 Position size is scaled down in low-liquidity sessions, weekends, closed COMEX hours, high ATR percentile and thin books. The trade plan uses the larger of 1×ATR, 12 bps of price, and 1.5× spread as the stop buffer, adjusted to the nearest swing. TP1 = 1R (bank half), TP2 = 2R (runner). Range fades use 0.9R/1.5R.
 
 ### 3. Self-learning loop

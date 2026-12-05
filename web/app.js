@@ -504,6 +504,7 @@
     const opps = S.data.opportunities || [];
     const held = new Set((S.data.positions || []).map((p) => p.symbol));
     const body = $("#scannerBody");
+    const paper = S.data.settings?.execution_mode === "paper";
     const empirical = S.data.empirical || {};
     const watched = getWatched();
     if (!opps.length) {
@@ -516,8 +517,8 @@
         .map((o) => {
           const action = held.has(o.symbol)
             ? `<button class="exec-btn" disabled>In trade</button>`
-            : o.actionable
-            ? `<button class="exec-btn" data-opp-id="${esc(o.id)}">Execute</button>`
+            : o.actionable || (paper && o.paper_trial)
+            ? `<button class="exec-btn" data-opp-id="${esc(o.id)}">${o.paper_trial ? "Paper trial" : "Execute"}</button>`
             : `<button class="exec-btn watch-btn ${watched.has(o.id) ? "watching" : ""}" data-watch-id="${esc(o.id)}">${watched.has(o.id) ? "Watching" : "Watch"}</button>`;
           const title = esc([...(o.reasons || []), ...(o.warnings || [])].join(" · "));
           return `<tr data-symbol="${esc(o.symbol)}" data-tf="${esc(o.timeframe)}" title="${title}">
@@ -539,13 +540,13 @@
         })
         .join(""));
     }
-    const actionable = opps.filter((o) => o.actionable).length;
+    const actionable = opps.filter((o) => o.actionable || (paper && o.paper_trial)).length;
     const threshold = S.data.settings?.min_score ?? 64;
     const auto = S.data.settings?.auto_trade ? "armed" : "off";
     const edge = empirical.available
       ? ` · empirical ${empirical.positive_cells}/${empirical.calibrated_cells} cells positive`
       : "";
-    $("#scannerFoot").innerHTML = `<span>${opps.length} setups · ${actionable} actionable above ${Number(threshold).toFixed(0)} · autopilot ${auto}${edge}</span><span>updated ${S.data.updated_at ? timeAgo(S.data.updated_at) : "-"}</span>`;
+    $("#scannerFoot").innerHTML = `<span>${opps.length} setups · ${actionable} actionable above ${Number(threshold).toFixed(0)} · autopilot ${auto}${edge} · ${esc(S.data.auto?.status || "")}</span><span>updated ${S.data.updated_at ? timeAgo(S.data.updated_at) : "-"}</span>`;
     $("#scanUpdated").textContent = S.data.updated_at ? timeAgo(S.data.updated_at) : "-";
   }
 
@@ -846,7 +847,7 @@
         const cls = open ? "flat" : dirClass(pnl);
         const lesson = t.lesson ? `<div class="trade-lesson">${esc(t.lesson)}</div>` : "";
         return `<div class="trade-row">
-          <div class="trade-row-main"><span class="side-pill ${t.side}">${String(t.side).toUpperCase()}</span><strong>${esc(t.symbol)}</strong><span>${esc(t.strategy || "")} · ${esc(t.timeframe || "")}${t.session ? ` · ${esc(t.session)}` : ""}</span></div>
+          <div class="trade-row-main"><span class="side-pill ${t.side}">${String(t.side).toUpperCase()}</span><strong>${esc(t.symbol)}</strong><span>${esc(t.strategy || "")} · ${esc(t.timeframe || "")}${t.source === "paper_trial" ? " · Paper trial" : ""}${t.session ? ` · ${esc(t.session)}` : ""}</span></div>
           <div class="trade-row-side ${cls}">${open ? "OPEN" : money(pnl, true)}<span>${open ? `${Number(t.qty).toFixed(4)} qty` : `${Number(t.r || 0).toFixed(2)}R${Number(t.funding || 0) ? ` · funding ${money(t.funding, true)}` : ""}`}</span></div>
           ${lesson}
         </div>`;

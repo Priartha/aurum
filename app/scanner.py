@@ -313,6 +313,7 @@ def build_opportunities(
             blockers: list[str] = []
             if cost_r > config.MAX_COST_R + 1e-8:
                 blockers.append("execution cost")
+            evidence = None
             if tf == "4h":
                 evidence = calibration.load().get("validation", {}).get(f"{symbol_key}|{tf}|{setup}|{side}", {})
                 if setup != "pullback" or not evidence.get("qualified"):
@@ -340,6 +341,7 @@ def build_opportunities(
                 if macro_veto:
                     blockers.append("macro veto")
             actionable = not blockers
+            paper_trial = blockers == ["4h validation"] and not evidence
 
             confidence = clamp(score * 0.55 + analysis["confidence"] * 0.45, 15, 96)
             bucket = int(analysis["candle_time"] // config.TIMEFRAMES[tf]["seconds"])
@@ -387,7 +389,9 @@ def build_opportunities(
                 warnings.append(f"Book depth ${depth_usd:,.0f} is below the ${min_depth:,.0f} minimum")
             if not dq_ok:
                 warnings.append("Data quality below the execution threshold")
-            if blockers:
+            if paper_trial:
+                warnings.append("Paper trial only: four-hour validation is missing")
+            elif blockers:
                 warnings.append("Not actionable: " + ", ".join(blockers))
 
             opps.append(
@@ -443,6 +447,7 @@ def build_opportunities(
                     "warnings": warnings[:5],
                     "blockers": blockers,
                     "actionable": bool(actionable),
+                    "paper_trial": paper_trial,
                     "valid_until": (now + timedelta(minutes=valid_min)).isoformat(timespec="seconds"),
                     "created_at": now.isoformat(timespec="seconds"),
                     "features": {
@@ -475,12 +480,15 @@ def build_opportunities(
             )
 
     # One best idea per (timeframe, direction) to keep the board actionable.
+    def priority(opp: dict[str, Any]) -> tuple[bool, bool, float]:
+        return opp["actionable"], opp["paper_trial"], opp["score"]
+
     best: dict[tuple[str, str], dict[str, Any]] = {}
     for opp in opps:
         k = (opp["timeframe"], opp["side"])
-        if k not in best or (opp["actionable"], opp["score"]) > (best[k]["actionable"], best[k]["score"]):
+        if k not in best or priority(opp) > priority(best[k]):
             best[k] = opp
-    ranked = sorted(best.values(), key=lambda x: x["score"], reverse=True)[:10]
+    ranked = sorted(best.values(), key=priority, reverse=True)[:10]
     for i, opp in enumerate(ranked, 1):
         opp["rank"] = i
     return ranked

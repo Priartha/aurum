@@ -53,6 +53,7 @@ class Engine:
         self._kill_switch_active = False
         self._kill_switch_generation = 0
         self._last_auto_error: str | None = None
+        self._auto_status = "Waiting for the first scan"
         self._last_auto_trade: str | None = None
         self._broadcast_lock = asyncio.Lock()
         self._started_at = time.time()
@@ -254,7 +255,7 @@ class Engine:
                 )
             except Exception as exc:  # noqa: BLE001
                 self.last_error = f"{sym} scanner: {exc}"
-        all_opps.sort(key=lambda x: (x["actionable"], x["score"]), reverse=True)
+        all_opps.sort(key=lambda x: (x["actionable"], x.get("paper_trial", False), x["score"]), reverse=True)
         self.opportunities = all_opps[:12]
         for i, opp in enumerate(self.opportunities, 1):
             opp["rank"] = i
@@ -450,31 +451,42 @@ class Engine:
     # Auto-trader
     # ------------------------------------------------------------------
     async def maybe_auto_trade(self) -> None:
+        self._last_auto_error = None
         if self._kill_switch_active:
+            self._auto_status = "Paused by kill switch"
             return
         settings = db.get_settings()
         if not settings.get("auto_trade"):
+            self._auto_status = "Autopilot is off"
             return
         execution_mode = settings.get("execution_mode")
         if execution_mode == "delta_live":
+            self._auto_status = "Manual confirmation required for Delta"
             self._last_auto_error = "Live Delta autopilot is disabled; every live order must be manually confirmed"
             return
         if execution_mode != "paper" or not self.ready or not self.opportunities:
+            self._auto_status = "Waiting for a fresh scan" if not self.ready else "No current paper setups"
             return
         if time.time() - self.ready_at < 15:
+            self._auto_status = "Waiting for startup quotes"
             return
         positions = self.broker.positions_view(self.markets)
         held = {p["symbol"] for p in positions}
         if len(positions) >= int(settings.get("max_positions", 3)):
+            self._auto_status = "Position limit reached"
             return
         min_score = float(settings.get("min_score", 64))
         cooldown = int(settings.get("cooldown_min", 25)) * 60
         now = time.time()
 
+        reasons = []
         for opp in self.opportunities:
-            if not opp.get("actionable") or opp["score"] < min_score:
+            if not (opp.get("actionable") or opp.get("paper_trial")) or opp["score"] < min_score:
+                blockers = opp.get("blockers") or ["score"]
+                reasons.extend(blockers)
                 continue
             if opp["symbol"] in held:
+                reasons.append("already holding symbol")
                 continue
             last_activity = self._cooldowns.get(opp["symbol"], 0)
             last_iso = db.last_trade_at(opp["symbol"])
@@ -484,21 +496,27 @@ class Engine:
                 except ValueError:
                     pass
             if now - last_activity < cooldown:
+                reasons.append("symbol cooldown")
                 continue
             if float(opp.get("spread_bps") or 0) > 15:
+                reasons.append("spread")
                 continue
             sentiment = float((self.composites.get(opp["symbol"]) or {}).get("score") or 0)
             if opp["side"] == "long" and sentiment < -40:
+                reasons.append("opposing sentiment")
                 continue
             if opp["side"] == "short" and sentiment > 40:
+                reasons.append("opposing sentiment")
                 continue
             # Slow macro is a veto only when it is extreme and the setup is not
             # strong enough to justify fighting the backdrop.
             if opp["symbol"] == "GOLD":
                 macro_score = float((self.markets.get("GOLD") or {}).get("macro_score") or 0)
                 if opp["side"] == "long" and macro_score <= -80 and opp["score"] < min_score + 8:
+                    reasons.append("gold macro veto")
                     continue
                 if opp["side"] == "short" and macro_score >= 80 and opp["score"] < min_score + 8:
+                    reasons.append("gold macro veto")
                     continue
             try:
                 async with self._trade_operation_lock:
@@ -507,15 +525,19 @@ class Engine:
                         return
                     if current_settings.get("execution_mode") != "paper":
                         return
-                    trade = await self.broker.open_trade(self.execution_plan(opp), source="auto")
+                    plan = self.execution_plan(opp, paper=True)
+                    trade = await self.broker.open_trade(plan, source="paper_trial" if opp.get("paper_trial") else "auto")
                 self._cooldowns[opp["symbol"]] = now
                 order = trade.get("order") or {}
                 self._last_auto_trade = str(trade.get("id") or order.get("id") or opp["id"])
                 self._last_auto_error = None
+                self._auto_status = f"Opened {opp['symbol']} paper trade"
                 await self.broadcast()
+                return
             except broker_mod.BrokerError as exc:
                 self._last_auto_error = str(exc)
-            break
+                reasons.append(str(exc))
+        self._auto_status = "Waiting: " + ", ".join(dict.fromkeys(reasons))
 
     # ------------------------------------------------------------------
     # Trade lifecycle / AI reviews
@@ -724,8 +746,8 @@ class Engine:
         except live_delta.LiveDeltaError as exc:
             raise broker_mod.BrokerError(str(exc)) from exc
 
-    def execution_plan(self, opp: dict[str, Any]) -> dict[str, Any]:
-        self._validate_opportunity(opp)
+    def execution_plan(self, opp: dict[str, Any], *, paper: bool = False) -> dict[str, Any]:
+        self._validate_opportunity(opp, paper=paper)
         market = self.fresh_market(opp["symbol"])
         if not market or time.time() - self.last_scan_ts > 2 * config.SCAN_SECONDS:
             raise broker_mod.BrokerError("Waiting for a fresh quote and scan")
@@ -750,6 +772,9 @@ class Engine:
             )
         except ValueError as exc:
             raise broker_mod.BrokerError(str(exc)) from exc
+        if paper and opp.get("paper_trial"):
+            cell = calibration.cell(opp["symbol"], opp["timeframe"], opp["setup"], opp["side"])
+            net = min(net, calibration.blend_net_expectancy(cell, net))
         if net < 0.05:
             raise broker_mod.BrokerError("Current quote no longer clears the net expectancy threshold")
         return {**opp, "entry": price, "spread_bps": spread, "depth_usd": depth, "ev_r_net": net}
@@ -771,8 +796,8 @@ class Engine:
             opp = next((o for o in self.opportunities if o["id"] == opportunity_id), None)
             if not opp:
                 raise broker_mod.BrokerError("Opportunity expired or not found — refresh the scanner")
-            opp = self.execution_plan(opp)
             settings = db.get_settings()
+            opp = self.execution_plan(opp, paper=settings.get("execution_mode") == "paper")
             if settings.get("execution_mode") == "delta_live":
                 if contracts is None:
                     raise broker_mod.BrokerError("Confirm a live contract quantity in the Delta order ticket")
@@ -780,14 +805,15 @@ class Engine:
             else:
                 if contracts is not None:
                     raise broker_mod.BrokerError("Manual contract quantity only applies to Delta live trades")
-                trade = await self.broker.open_trade(opp, source="manual")
+                trade = await self.broker.open_trade(opp, source="paper_trial" if opp.get("paper_trial") else "manual")
             self._cooldowns[opp["symbol"]] = time.time()
             await self.broadcast()
             return trade
 
     @staticmethod
-    def _validate_opportunity(opportunity: dict[str, Any]) -> None:
-        if not opportunity.get("actionable"):
+    def _validate_opportunity(opportunity: dict[str, Any], *, paper: bool = False) -> None:
+        trial = paper and opportunity.get("paper_trial") and opportunity.get("blockers") == ["4h validation"]
+        if not (opportunity.get("actionable") or trial):
             blockers = ", ".join(opportunity.get("blockers") or [])
             suffix = f": {blockers}" if blockers else ""
             raise broker_mod.BrokerError(f"Setup is not actionable{suffix}")
@@ -1105,6 +1131,7 @@ class Engine:
             "delta": self.live_delta.status(),
             "auto": {
                 "enabled": bool(settings.get("auto_trade")),
+                "status": self._auto_status,
                 "last_trade_id": self._last_auto_trade,
                 "last_error": self._last_auto_error,
                 "cooldowns": self._cooldowns,
